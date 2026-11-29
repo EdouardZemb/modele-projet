@@ -90,6 +90,7 @@ def test_un_message_sur_plusieurs_lignes_compte_une_fois(tmp_path):
         ],
     )
     assert fiche["tours"] == [[QUAND, "claude-sonnet-5-5", 10, 20, 30, 40]]
+    assert fiche["outils"] == [[QUAND, "Read", ""]]
 
 
 def test_un_appel_d_outil_compte_une_fois(tmp_path):
@@ -241,6 +242,7 @@ def test_nom_du_projet(dossier, attendu):
         ("git status", "git"),
         ("  cd /x && ls", "cd"),
         (" git log", "git"),
+        (" git log", "git"),
         ("Get-ChildItem -Path x", "Get-ChildItem"),
         ("a" * 40, "a" * 40),
         ("FOO=1 make", "(autre)"),
