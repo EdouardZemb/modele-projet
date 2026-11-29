@@ -69,7 +69,11 @@ plan est accepté par Edouard le 29/11, avec les défauts de ses huit questions.
   4 min 01 s.
 - **Le relevé** de la revue finale, sur `4803003`, rend 0 à son second passage : 77 dépôts
   examinés, 8 projets, 8 lus, 0 non relevé, 0 à lire ; le premier n'avait pas relevé les textes de
-  `pupitre`, sur une erreur 504 de GitHub.
+  `pupitre`, sur une erreur 504 de GitHub. Celui de la clôture, sur `ddeea5c`, rend 0 de même :
+  8 projets lus, tous en `v0.15.0`, 0 non relevé, 0 à lire ; 14 plans en cours, chacun au même
+  verdict à sa version et à la tête, dont 5 refuseraient s'ils étaient neufs, une information ;
+  4 PR ouvertes, aucune n'ajoute de plan ; 311 textes de PR lus, aucun verdict changé ; aucun
+  fichier géré changé depuis la `v0.15.0`.
 - **Le rapport de référence**, le premier, est fait sur le poste, à `44221a6`, puis refait à
   `65de049`, après le passage du cache à sa version 2 ; il reste sur le poste, hors du modèle, et
   les deux durées des passages, dans #165, sont les seuls chiffres mesurés sur le poste qu'une PR
