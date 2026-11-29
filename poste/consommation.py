@@ -33,7 +33,14 @@ modèle demandé ; le poids n'est ni le quota ni un prix ; une ligne illisible o
 n'est jamais prise pour une valeur, mais les compteurs d'une ligne bien formée sont crus ; sous
 Windows sans `LongPathsEnabled`, un chemin de plus de 260 caractères ne s'ouvre pas : il compte
 parmi les fichiers illisibles ; un poste qui déplace la configuration de Claude Code
-(`CLAUDE_CONFIG_DIR`) passe `--racine`.
+(`CLAUDE_CONFIG_DIR`) passe `--racine` ; sous Windows, une sortie redirigée sort en CRLF, comme
+celle du relevé ; le rôle se juge par fichier entier : un fichier de session principale qui
+porterait une ligne `isSidechain` passe tout entier aux agents ; un message garde l'usage de sa
+première ligne : des lignes d'un même message aux usages différents ne sont pas sommées ; un appel
+d'attente se reconnaît au seul premier mot de la commande (`cd x && sleep 5` n'en est pas un) ;
+seul un agent lancé par l'outil `Agent` ou `Task` paraît parmi les lancements : un agent de
+workflow est compté à part, et un agent né autrement ne paraîtrait dans aucun des deux ; un dossier
+lié (lien symbolique, jonction) sous la racine n'est pas suivi.
 """
 
 from __future__ import annotations
@@ -44,6 +51,7 @@ import json
 import math
 import os
 import re
+import stat
 import sys
 import tempfile
 import time
@@ -57,7 +65,7 @@ EXIT_ALERTE = 1
 EXIT_USAGE = 64
 PREFIXE = "consommation : "
 PREFIXE_CACHE = "cache : "
-VERSION_CACHE = 1
+VERSION_CACHE = 2
 EPOQUE = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 ILLISIBLE = "(illisible)"
@@ -115,7 +123,8 @@ def _nom_d_outil(nom: str) -> str:
     return nom
 
 
-def _compteur_valide(valeur: object) -> bool:
+def _entier(valeur: object) -> bool:
+    """Un compteur : un entier, jamais un booléen, positif ou nul."""
     return isinstance(valeur, int) and not isinstance(valeur, bool) and valeur >= 0
 
 
@@ -135,7 +144,7 @@ def _tour_lu(ligne: dict) -> tuple | None:
     if not isinstance(usage, dict):
         return None
     compteurs = [usage.get(cle) for cle in COMPTEURS]
-    if not all(_compteur_valide(c) for c in compteurs):
+    if not all(_entier(c) for c in compteurs):
         return None
     contenu = message.get("content", [])
     if not isinstance(contenu, list) or not all(isinstance(b, dict) for b in contenu):
@@ -173,7 +182,7 @@ def lire_fichier(chemin: Path, racine: Path) -> dict:
     fiche = {
         "projet": nom_du_projet(parts[0]),
         "role": "agent" if "subagents" in parts or agent is not None else "principal",
-        "workflow": "workflows" in parts,
+        "workflow": "subagents" in parts and "workflows" in parts[parts.index("subagents") + 1 :],
         "session": session,
         "agent": agent,
         "tours": [],
@@ -197,7 +206,11 @@ def lire_fichier(chemin: Path, racine: Path) -> dict:
             if not isinstance(ligne, dict):
                 fiche["inconnues"] += 1
                 continue
-            if ligne.get("type") != "assistant":
+            type_ = ligne.get("type")
+            if not isinstance(type_, str):
+                fiche["inconnues"] += 1
+                continue
+            if type_ != "assistant":
                 continue
             lu = _tour_lu(ligne)
             if lu is None:
@@ -220,14 +233,30 @@ def lire_fichier(chemin: Path, racine: Path) -> dict:
                 mot = premier_mot(entree.get("command")) if nom in OUTILS_DE_COMMANDE else ""
                 fiche["outils"].append([horodatage, _nom_d_outil(nom), mot])
                 if nom in OUTILS_DE_LANCEMENT:
-                    type_ = (
+                    genre = (
                         affichable(entree["subagent_type"])
                         if "subagent_type" in entree
                         else "(aucun)"
                     )
                     demande = affichable(entree["model"]) if "model" in entree else "(non dit)"
-                    fiche["lancements"].append([horodatage, type_, demande])
+                    fiche["lancements"].append([horodatage, genre, demande])
     return fiche
+
+
+def _est_lie(chemin: str) -> bool:
+    """Un lien symbolique ou une jonction. Une jonction Windows n'est pas un `islink`, quelle que soit
+    la version de Python : `os.walk` la suivrait. `os.path.isjunction` ne vient qu'avec Python 3.12 ;
+    avant lui, le repli lit les attributs de reparse."""
+    if os.path.islink(chemin):
+        return True
+    jonction = getattr(os.path, "isjunction", None)
+    if jonction is not None:
+        return bool(jonction(chemin))
+    try:
+        attributs = getattr(os.lstat(chemin), "st_file_attributes", None)
+    except OSError:
+        return False
+    return attributs is not None and bool(attributs & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
 def inventaire(racine: Path, depuis_ns: int) -> tuple[list[tuple[Path, int, int]], int, int, int]:
@@ -235,7 +264,8 @@ def inventaire(racine: Path, depuis_ns: int) -> tuple[list[tuple[Path, int, int]
     fichiers hors de la fenêtre, d'autres `.jsonl` ignorés, de fichiers ou dossiers illisibles.
     Seules deux formes de chemin, relatives à la racine, sont des sessions : `<projet>/<s>.jsonl`, et
     `<projet>/<s>/subagents/…/agent-<id>.jsonl`. Un fichier dont la date précède la fenêtre n'est pas
-    ouvert : un tour s'écrit quand il a lieu."""
+    ouvert : un tour s'écrit quand il a lieu. Aucun dossier lié (lien symbolique, jonction) n'est
+    suivi."""
     fichiers: list[tuple[Path, int, int]] = []
     hors = autres = erreurs = 0
 
@@ -244,7 +274,9 @@ def inventaire(racine: Path, depuis_ns: int) -> tuple[list[tuple[Path, int, int]
         erreurs += 1
 
     for dossier, sous_dossiers, noms in os.walk(racine, onerror=dossier_illisible):
-        sous_dossiers.sort()
+        sous_dossiers[:] = sorted(
+            d for d in sous_dossiers if not _est_lie(os.path.join(dossier, d))
+        )
         for nom in sorted(noms):
             if not nom.endswith(".jsonl"):
                 continue
@@ -287,10 +319,6 @@ def dans_un_depot(chemin: Path) -> bool:
         os.path.exists(os.path.join(parent, ".git"))
         for parent in Path(os.path.abspath(chemin)).parents
     )
-
-
-def _entier(valeur: object) -> bool:
-    return isinstance(valeur, int) and not isinstance(valeur, bool) and valeur >= 0
 
 
 def _lignes_de(valeur: object, genres: tuple) -> bool:
@@ -353,7 +381,8 @@ def charger_cache(chemin: Path, racine: Path) -> tuple[dict[str, dict], str | No
 
 def ecrire_cache(chemin: Path, racine: Path, fiches: dict[str, dict]) -> bool:
     """Écrit le cache dans un temporaire du même dossier, puis par `os.replace`. Rend `False`, sans
-    lever et sans laisser de temporaire, quand il ne peut pas l'écrire."""
+    lever et sans laisser de temporaire, quand il ne peut pas l'écrire. Une autre exception (Ctrl+C)
+    retire le temporaire, puis se relève."""
     temporaire = None
     try:
         chemin.parent.mkdir(parents=True, exist_ok=True)
@@ -367,13 +396,15 @@ def ecrire_cache(chemin: Path, racine: Path, fiches: dict[str, dict]) -> bool:
             f.write("\n")
         os.replace(temporaire, chemin)
         return True
-    except OSError:
+    except BaseException as erreur:
         if temporaire is not None:
             try:
                 os.unlink(temporaire)
             except OSError:
                 pass
-        return False
+        if isinstance(erreur, OSError):
+            return False
+        raise
 
 
 def collecter(
@@ -662,7 +693,11 @@ def rapport(
     lignes += [f"{nom} : {n}" for nom, n in _classement(outils, 20)]
     lignes.append("## Premier mot des commandes (Bash, PowerShell)")
     if not mots:
-        lignes.append("aucun appel d'outil dans la fenêtre")
+        lignes.append(
+            "aucune commande Bash ou PowerShell dans la fenêtre"
+            if outils
+            else "aucun appel d'outil dans la fenêtre"
+        )
     lignes += [f"{mot} : {n}" for mot, n in _classement(mots, 25)]
     lignes.append(f"appels d'attente (Monitor, sleep, timeout, until) : {attentes}")
     lignes.append(f"## Les {lourdes} plus lourdes")
@@ -810,16 +845,51 @@ def _analyseur() -> argparse.ArgumentParser:
             "La consommation des sessions de Claude Code : un rapport en texte, puis des alertes."
         ),
     )
-    p.add_argument("--jours", type=_entier_de(1, 3650), default=14, help="la fenêtre, de 1 à 3650")
+    p.add_argument(
+        "--jours",
+        type=_entier_de(1, 3650),
+        default=14,
+        help="la fenêtre, en jours, de 1 à 3650 (défaut : %(default)s)",
+    )
     p.add_argument("--racine", help="la racine des sessions (défaut : ~/.claude/projects)")
-    p.add_argument("--cache", help="le fichier du cache")
+    p.add_argument("--cache", help="le fichier du cache (défaut : le cache de l'utilisateur)")
     p.add_argument("--sans-cache", action="store_true", help="ni lire ni écrire le cache")
-    p.add_argument("--lourdes", type=_entier_de(1, 100), default=12, help="de 1 à 100")
-    for nom, c in zip(("entree", "sortie", "ecriture", "lecture"), COEFFICIENTS):
-        p.add_argument(f"--poids-{nom}", type=_coefficient_valide, default=c)
-    for nom in ("premier-tour", "tours-agent", "contexte", "attentes", "tours-principal"):
-        p.add_argument(f"--seuil-{nom}", type=_entier_de(0), default=d[nom.replace("-", "_")])
-    p.add_argument("--modele-agent", type=_modele_valide, default=d["modele"])
+    p.add_argument(
+        "--lourdes",
+        type=_entier_de(1, 100),
+        default=12,
+        help="combien de sessions les plus lourdes lister, de 1 à 100 (défaut : %(default)s)",
+    )
+    jetons = ("d'entrée", "de sortie", "d'écriture du cache", "de lecture du cache")
+    for nom, jeton, c in zip(("entree", "sortie", "ecriture", "lecture"), jetons, COEFFICIENTS):
+        p.add_argument(
+            f"--poids-{nom}",
+            type=_coefficient_valide,
+            default=c,
+            help=f"le coefficient du poids des jetons {jeton}, positif ou nul"
+            " (défaut : %(default)s)",
+        )
+    seuils = {
+        "premier-tour": "alerte un agent dont le premier tour dépasse ce contexte, en jetons",
+        "tours-agent": "alerte un agent qui dépasse ce nombre de tours",
+        "contexte": "alerte un tour qui dépasse ce contexte, en jetons",
+        "attentes": "alerte un fichier qui dépasse ce nombre d'appels d'attente",
+        "tours-principal": "alerte une session principale qui dépasse ce nombre de tours",
+    }
+    for nom, sens in seuils.items():
+        p.add_argument(
+            f"--seuil-{nom}",
+            type=_entier_de(0),
+            default=d[nom.replace("-", "_")],
+            help=f"{sens}, 0 admis (défaut : %(default)s)",
+        )
+    p.add_argument(
+        "--modele-agent",
+        type=_modele_valide,
+        default=d["modele"],
+        help="alerte un agent dont le modèle contient ce texte, sans égard à la casse"
+        " (défaut : %(default)s)",
+    )
     return p
 
 
@@ -840,6 +910,10 @@ def main(argv: list[str] | None = None, maintenant: datetime | None = None) -> i
     except SystemExit as sortie:
         return EXIT_RIEN if sortie.code in (0, None) else EXIT_USAGE
     absente = False
+    if args.racine == "":
+        return _usage("racine vide")
+    if args.cache == "":
+        return _usage("cache vide")
     if args.racine is not None:
         racine = Path(args.racine)
         if not racine.is_dir():
