@@ -39,13 +39,17 @@ parmi les fichiers illisibles ; un poste qui déplace la configuration de Claude
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 
 EXIT_RIEN = 0
 EXIT_ALERTE = 1
 EXIT_USAGE = 64
 PREFIXE = "consommation : "
+PREFIXE_CACHE = "cache : "
 VERSION_CACHE = 1
 
 ILLISIBLE = "(illisible)"
@@ -216,3 +220,184 @@ def lire_fichier(chemin: Path, racine: Path) -> dict:
                     demande = affichable(entree["model"]) if "model" in entree else "(non dit)"
                     fiche["lancements"].append([horodatage, type_, demande])
     return fiche
+
+
+def inventaire(
+    racine: Path, depuis_ns: int
+) -> tuple[list[tuple[Path, int, int]], int, int, int]:
+    """Les fichiers de session de la fenêtre, `(chemin, taille, mtime_ns)`, puis le nombre de
+    fichiers hors de la fenêtre, d'autres `.jsonl` ignorés, de fichiers ou dossiers illisibles.
+    Seules deux formes de chemin, relatives à la racine, sont des sessions : `<projet>/<s>.jsonl`, et
+    `<projet>/<s>/subagents/…/agent-<id>.jsonl`. Un fichier dont la date précède la fenêtre n'est pas
+    ouvert : un tour s'écrit quand il a lieu."""
+    fichiers: list[tuple[Path, int, int]] = []
+    hors = autres = erreurs = 0
+
+    def dossier_illisible(_erreur: OSError) -> None:
+        nonlocal erreurs
+        erreurs += 1
+
+    for dossier, sous_dossiers, noms in os.walk(racine, onerror=dossier_illisible):
+        sous_dossiers.sort()
+        for nom in sorted(noms):
+            if not nom.endswith(".jsonl"):
+                continue
+            chemin = Path(dossier, nom)
+            parts = chemin.relative_to(racine).parts
+            principale = len(parts) == 2
+            agent = len(parts) >= 4 and parts[2] == "subagents" and nom.startswith("agent-")
+            if not (principale or agent):
+                autres += 1
+                continue
+            try:
+                etat = chemin.stat()
+            except OSError:
+                erreurs += 1
+                continue
+            if etat.st_mtime_ns < depuis_ns:
+                hors += 1
+                continue
+            fichiers.append((chemin, etat.st_size, etat.st_mtime_ns))
+    return fichiers, hors, autres, erreurs
+
+
+def chemin_du_cache(environ: Mapping[str, str], windows: bool) -> Path:
+    """Le cache : sous Windows `%LOCALAPPDATA%`, ailleurs `$XDG_CACHE_HOME` s'il est absolu, sinon
+    `~/.cache`."""
+    fin = Path("modele-projet") / "consommation-cache.json"
+    local = environ.get("LOCALAPPDATA")
+    if windows and local:
+        return Path(local) / fin
+    xdg = environ.get("XDG_CACHE_HOME")
+    if xdg and Path(xdg).is_absolute():
+        return Path(xdg) / fin
+    return Path.home() / ".cache" / fin
+
+
+def dans_un_depot(chemin: Path) -> bool:
+    """Vrai si un dossier parent du chemin porte un `.git` (dossier ou fichier). Le chemin se juge
+    sur `os.path.abspath`, non sur `Path.resolve`, qui ouvre le chemin sous Windows."""
+    return any(
+        os.path.exists(os.path.join(parent, ".git"))
+        for parent in Path(os.path.abspath(chemin)).parents
+    )
+
+
+def _entier(valeur: object) -> bool:
+    return isinstance(valeur, int) and not isinstance(valeur, bool) and valeur >= 0
+
+
+def _lignes_de(valeur: object, genres: tuple) -> bool:
+    """Une liste de listes dont chaque élément a ces genres, dans l'ordre : `int` pour un compteur,
+    `str` pour un texte."""
+    if not isinstance(valeur, list):
+        return False
+    for ligne in valeur:
+        if not isinstance(ligne, list) or len(ligne) != len(genres):
+            return False
+        for element, genre in zip(ligne, genres):
+            if not (_entier(element) if genre is int else isinstance(element, str)):
+                return False
+    return True
+
+
+def fiche_valide(fiche: object) -> bool:
+    """Une fiche du cache a les clés et les types de P3, `taille` et `mtime_ns` compris."""
+    if not isinstance(fiche, dict):
+        return False
+    return (
+        isinstance(fiche.get("projet"), str)
+        and fiche.get("role") in ("principal", "agent")
+        and isinstance(fiche.get("workflow"), bool)
+        and isinstance(fiche.get("session"), str)
+        and (fiche.get("agent") is None or isinstance(fiche.get("agent"), str))
+        and _lignes_de(fiche.get("tours"), (str, str, int, int, int, int))
+        and _lignes_de(fiche.get("outils"), (str, str, str))
+        and _lignes_de(fiche.get("lancements"), (str, str, str))
+        and all(
+            _entier(fiche.get(cle))
+            for cle in ("illisibles", "inconnues", "synthetiques", "taille", "mtime_ns")
+        )
+    )
+
+
+def _racine_du_cache(racine: Path) -> str:
+    return os.path.abspath(racine)
+
+
+def charger_cache(chemin: Path, racine: Path) -> tuple[dict[str, dict], str | None]:
+    """Les fiches du cache et, au besoin, la ligne `cache : …` qui dit pourquoi il est refait. Absent,
+    il est neuf ; une fiche qui ne va pas est écartée, et son fichier relu."""
+    try:
+        with open(chemin, "rb") as f:
+            contenu = json.loads(f.read().decode("utf-8"))
+    except FileNotFoundError:
+        return {}, None
+    except (OSError, ValueError, RecursionError):
+        return {}, PREFIXE_CACHE + "illisible, refait"
+    if not isinstance(contenu, dict) or not isinstance(contenu.get("fiches"), dict):
+        return {}, PREFIXE_CACHE + "illisible, refait"
+    version = contenu.get("version")
+    if type(version) is not int or version != VERSION_CACHE:
+        return {}, PREFIXE_CACHE + "d'une autre version, refait"
+    if contenu.get("racine") != _racine_du_cache(racine):
+        return {}, PREFIXE_CACHE + "d'une autre racine, refait"
+    return {cle: f for cle, f in contenu["fiches"].items() if fiche_valide(f)}, None
+
+
+def ecrire_cache(chemin: Path, racine: Path, fiches: dict[str, dict]) -> bool:
+    """Écrit le cache dans un temporaire du même dossier, puis par `os.replace`. Rend `False`, sans
+    lever et sans laisser de temporaire, quand il ne peut pas l'écrire."""
+    temporaire = None
+    try:
+        chemin.parent.mkdir(parents=True, exist_ok=True)
+        descripteur, temporaire = tempfile.mkstemp(
+            dir=chemin.parent, prefix=chemin.name + ".", suffix=".tmp"
+        )
+        with os.fdopen(descripteur, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(
+                {"version": VERSION_CACHE, "racine": _racine_du_cache(racine), "fiches": fiches}, f
+            )
+            f.write("\n")
+        os.replace(temporaire, chemin)
+        return True
+    except OSError:
+        if temporaire is not None:
+            try:
+                os.unlink(temporaire)
+            except OSError:
+                pass
+        return False
+
+
+def collecter(
+    racine: Path, depuis_ns: int, cache: dict[str, dict]
+) -> tuple[list[dict], dict[str, dict], dict[str, int]]:
+    """Les fiches de la fenêtre, le cache à écrire, et les comptes. Une fiche se reprend quand la
+    taille et `mtime_ns` du fichier sont ceux de la fiche ; sinon le fichier est relu. Les fiches des
+    fichiers disparus s'en vont, celles des fichiers hors de la fenêtre restent."""
+    fichiers, hors, autres, erreurs = inventaire(racine, depuis_ns)
+    comptes = {"ouverts": 0, "caches": 0, "hors": hors, "autres": autres, "erreurs": erreurs}
+    fiches: list[dict] = []
+    neuf: dict[str, dict] = {}
+    for chemin, taille, mtime_ns in fichiers:
+        cle = chemin.relative_to(racine).as_posix()
+        connue = cache.get(cle)
+        if connue is not None and connue["taille"] == taille and connue["mtime_ns"] == mtime_ns:
+            comptes["caches"] += 1
+            fiche = connue
+        else:
+            try:
+                fiche = lire_fichier(chemin, racine)
+            except OSError:
+                comptes["erreurs"] += 1
+                continue
+            fiche["taille"] = taille
+            fiche["mtime_ns"] = mtime_ns
+            comptes["ouverts"] += 1
+        fiches.append(fiche)
+        neuf[cle] = fiche
+    for cle, fiche in cache.items():
+        if cle not in neuf and os.path.exists(os.path.join(racine, *cle.split("/"))):
+            neuf[cle] = fiche
+    return fiches, neuf, comptes
