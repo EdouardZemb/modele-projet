@@ -13,10 +13,10 @@ sessions Claude Code du poste (#164), est clos, et la `v0.16.0` est à étiquete
 d'Edouard. Elle ne change rien sous `template/` : les projets ne reçoivent rien, et aucun message
 ne part vers eux.
 
-Le poste a deux outils à lui, dans `poste/` : le relevé des projets (`releve.py`) et la mesure de
-la consommation des sessions Claude Code du poste (`consommation.py`), qui lit les sessions en
-lecture seule et rend un rapport et des alertes (voir « Commandes ») ; ses rapports restent sur le
-poste, hors du modèle.
+`poste/` porte, à côté du script de création (`Nouveau-Projet.ps1`, avec son test) et du relevé
+des projets (`releve.py`), la mesure de la consommation des sessions Claude Code du poste
+(`consommation.py`) : elle lit les sessions en lecture seule et rend un rapport et des alertes
+(voir « Commandes ») ; ses rapports restent sur le poste, hors du modèle.
 
 Les projets nés du modèle, d'après le relevé du 29/11/2026 :
 

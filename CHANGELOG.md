@@ -56,12 +56,13 @@ plan est accepté par Edouard le 29/11, avec les défauts de ses huit questions.
   relecteur neuf : la spec et le plan, le code et les tests, la confidentialité ; la session a fait
   la recherche des chiffres, le relevé et les durées. Aucun constat critique. La lentille de la
   spec : un important sous condition, des agents nés hors de l'outil `Agent` ou `Task` et d'un
-  workflow, levé par un compte sur le poste, qui n'en trouve aucun ; douze mineurs. Celle du code :
+  workflow, devenu une limite écrite dans la docstring (#166) ; douze mineurs. Celle du code :
   cinq importants, tous des mutants de valeurs de la spec qui survivaient, le code étant juste
   (31 survivants sur 55 mutants éprouvés, dont un équivalent), et neuf mineurs. Celle de la
   confidentialité : propre, deux tournures neutralisées, l'une au plan, l'autre au corps de #165.
   Les corrections ont eu deux tours, chacun relu par un relecteur neuf : le premier a demandé un
-  cas de plus, le second rien. Les mineurs gardés tels quels le sont avec leur raison, dans #166.
+  cas de plus et six retouches, dont le drapeau des agents de workflow, vu hors du diff ; le
+  second, rien. Les mineurs gardés tels quels le sont avec leur raison, dans #166.
 - **Les durées** : aucun job coupé ni avertissement de durée dans les quatre exécutions de `ci.yml`
   du lot, une tentative chacune : aux têtes de #165 et de #166, et aux push de leurs fusions. Sous
   Windows, le job `tests` a duré au plus 38 min 40 s (#166), sous le seuil de 45 min ; `mecanique`,
@@ -78,10 +79,11 @@ plan est accepté par Edouard le 29/11, avec les défauts de ses huit questions.
   `65de049`, après le passage du cache à sa version 2 ; il reste sur le poste, hors du modèle, et
   les deux durées des passages, dans #165, sont les seuls chiffres mesurés sur le poste qu'une PR
   cite.
-- **Le registre** gagne LE-128 à LE-131, toutes ouvertes, et **les pistes**, quatre : la lecture
+- **Le registre** gagne LE-128 à LE-132, toutes ouvertes, et **les pistes**, quatre : la lecture
   des `.meta.json` des agents, le message copié dans deux fichiers, le poids d'un lot clos, et une
   sortie en LF sous Windows.
-- **Les « À relire » de la clôture** : soumis à Edouard dans la PR de clôture, avant sa fusion.
+- **Les « À relire » de la clôture** : ses huit choix, soumis à Edouard avant la fusion ; sa
+  réponse est dans la PR de clôture.
 
 ## [0.15.0] — 2026-11-28
 
@@ -1079,6 +1081,7 @@ Lot 1 fait le 17/10/2026 : le socle (cible `aucune`), étiqueté `v0.1.1`. Lot 6
 
 Aucun paragraphe de l'« État » : ses notes sont dans sa publication.
 
+[0.16.0]: https://github.com/EdouardZemb/modele-projet/releases/tag/v0.16.0
 [0.15.0]: https://github.com/EdouardZemb/modele-projet/releases/tag/v0.15.0
 [0.14.0]: https://github.com/EdouardZemb/modele-projet/releases/tag/v0.14.0
 [0.13.0]: https://github.com/EdouardZemb/modele-projet/releases/tag/v0.13.0
