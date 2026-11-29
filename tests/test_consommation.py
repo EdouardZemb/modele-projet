@@ -5,6 +5,7 @@ réelle.
 
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -691,3 +692,295 @@ def test_dans_un_depot(tmp_path, monkeypatch):
     assert consommation.dans_un_depot(tmp_path / "d2" / "c.json") is True
     monkeypatch.chdir(tmp_path / "d1")
     assert consommation.dans_un_depot(Path("x.json")) is True
+
+
+# --- Le rapport : le poids, les rôles, les projets, les tailles de contexte ---
+
+DEPUIS = "2026-11-15T12:00:00"
+VEILLE = "2026-11-14T10:00:00.000Z"
+COEFFICIENTS = (1, 5, 1.25, 0.1)
+ATTENTES = "appels d'attente (Monitor, sleep, timeout, until)"
+POIDS = "poids (une approximation : ni la formule du quota, ni le prix des modèles)"
+TITRE_MOTS = "## Premier mot des commandes (Bash, PowerShell)"
+
+
+def fiches_de(tmp_path, fichiers):
+    return [fiche_de(tmp_path, lignes, relatif) for relatif, lignes in fichiers.items()]
+
+
+def rapport_de(tmp_path, fichiers, coefficients=COEFFICIENTS, lourdes=12):
+    return consommation.rapport(fiches_de(tmp_path, fichiers), DEPUIS, coefficients, lourdes)
+
+
+def une_ligne(lignes, debut):
+    trouvees = [ligne for ligne in lignes if ligne.startswith(debut)]
+    assert len(trouvees) == 1, (debut, trouvees)
+    return trouvees[0]
+
+
+def test_fenetre_sur_la_date_du_tour(tmp_path):
+    lignes = rapport_de(
+        tmp_path,
+        {
+            "p/s1.jsonl": [
+                tour("m1", entree=1, quand="2026-11-15T11:59:59.999Z"),
+                tour("m2", entree=1, quand="2026-11-15T12:00:00.000Z"),
+            ]
+        },
+    )
+    assert "session principale : 100 % du poids, 1 tours, 1 sessions" in lignes
+
+
+def test_poids_et_coefficients(tmp_path):
+    t = [QUAND, "m", 1000, 100, 200, 10000]
+    assert consommation.poids(t, (1, 5, 1.25, 0.1)) == 2750
+    assert consommation.poids(t, (2, 1, 0, 0)) == 2100
+    fichiers = {"p/s1.jsonl": [tour("m1", entree=1000, sortie=100, ecriture=200, lecture=10000)]}
+    assert (
+        POIDS + " = 1 × entrée + 5 × sortie + 1,25 × écriture du cache + 0,1 × lecture du cache"
+        in rapport_de(tmp_path, fichiers)
+    )
+    assert (
+        POIDS + " = 2 × entrée + 1 × sortie + 0 × écriture du cache + 0 × lecture du cache"
+        in rapport_de(tmp_path, fichiers, coefficients=(2, 1, 0, 0))
+    )
+
+
+def test_composition(tmp_path):
+    lignes = rapport_de(
+        tmp_path,
+        {"p/s1.jsonl": [tour("m1", entree=1000, sortie=100, ecriture=200, lecture=10000)]},
+    )
+    assert (
+        "composition : entrée 36 %, sortie 18 %, écriture du cache 9 %, lecture du cache 36 % ;"
+        " poids total 2 750" in lignes
+    )
+
+
+def test_par_role(tmp_path):
+    lignes = rapport_de(
+        tmp_path,
+        {
+            "p/s1.jsonl": [tour("m1", modele="claude-opus-5-5", entree=3000)],
+            "p/s1/subagents/agent-a1.jsonl": [tour("m2", entree=1000, sidechain=True)],
+            "p/s1/subagents/workflows/wf_1/agent-a2.jsonl": [
+                tour("m3", entree=1000, sidechain=True)
+            ],
+        },
+    )
+    principal = lignes.index("session principale : 60 % du poids, 1 tours, 1 sessions")
+    attendu = (
+        "agent : 40 % du poids, 2 tours, 2 agents, dont 1 de workflow ;"
+        " tours par agent : médiane 1, max 1"
+    )
+    agent = lignes.index(attendu)
+    assert lignes[principal + 1] == "  modèles : claude-opus-5-5 100 % (1 tours)"
+    assert lignes[agent + 1] == "  modèles : claude-sonnet-5-5 100 % (2 tours)"
+    assert lignes[principal + 2].startswith("  contexte du tour : ")
+    assert lignes[agent + 2].startswith("  contexte du tour : ")
+
+
+def tranches(lignes):
+    ligne = next(x for x in lignes if x.startswith("  contexte du tour : "))
+    return [int(n) for n in re.findall(r"\((\d+)\)", ligne)]
+
+
+def test_tranches_de_contexte(tmp_path):
+    contextes = [49999, 50000, 149999, 150000, 299999, 300000, 499999, 500000]
+    lignes = rapport_de(
+        tmp_path,
+        {"p/s1.jsonl": [tour(f"m{i}", lecture=c) for i, c in enumerate(contextes)]},
+    )
+    assert tranches(lignes) == [1, 2, 2, 2, 1]
+
+
+def test_tranches_part_du_poids(tmp_path):
+    lignes = rapport_de(
+        tmp_path, {"p/s1.jsonl": [tour("m1", lecture=40000), tour("m2", lecture=160000)]}
+    )
+    assert (
+        "  contexte du tour : < 50 k 20 % (1), 50-150 k 0 % (0), 150-300 k 80 % (1),"
+        " 300-500 k 0 % (0), >= 500 k 0 % (0)" in lignes
+    )
+
+
+def test_par_projet(tmp_path):
+    lignes = rapport_de(
+        tmp_path,
+        {
+            "a/s1.jsonl": [tour("m1", lecture=150000), tour("m2", lecture=150001)],
+            "a/s1/subagents/agent-a1.jsonl": [tour("m3", lecture=10000, sidechain=True)],
+            "b/s1.jsonl": [tour("m4", entree=1000)],
+        },
+    )
+    a = (
+        "a : 97 % du poids, 1 sessions, 1 agents, 3 tours, agents 3 %, contexte moyen 103 k,"
+        " 1 tours au-delà de 150 k"
+    )
+    b = (
+        "b : 3 % du poids, 1 sessions, 0 agents, 1 tours, agents 0 %, contexte moyen 1 k,"
+        " 0 tours au-delà de 150 k"
+    )
+    assert a in lignes
+    assert b in lignes
+    assert lignes.index(a) < lignes.index(b)
+
+
+def quatre_agents():
+    return {
+        f"p/s1/subagents/agent-a{i}.jsonl": [tour(f"m{i}", lecture=10000 * i, sidechain=True)]
+        for i in (1, 2, 3, 4)
+    }
+
+
+def test_premier_tour_des_agents(tmp_path):
+    lignes = rapport_de(tmp_path, quatre_agents())
+    assert "p : 4 agents, min 10 k, médiane 20 k, 9e décile 40 k" in lignes
+    assert "tous : 4 agents, min 10 k, médiane 20 k, 9e décile 40 k" in lignes
+
+
+def test_agent_a_cheval_sur_la_fenetre_rapport(tmp_path):
+    fichiers = quatre_agents()
+    fichiers["p/s1/subagents/agent-a5.jsonl"] = [
+        tour("m5", lecture=90000, quand=VEILLE, sidechain=True),
+        tour("m6", lecture=5000, sidechain=True),
+        tour("m7", lecture=5000, sidechain=True),
+    ]
+    lignes = rapport_de(tmp_path, fichiers)
+    assert "p : 4 agents, min 10 k, médiane 20 k, 9e décile 40 k" in lignes
+    assert "tous : 4 agents, min 10 k, médiane 20 k, 9e décile 40 k" in lignes
+    assert " du poids, 6 tours, 5 agents, " in une_ligne(lignes, "agent : ")
+
+
+@pytest.mark.parametrize(
+    "valeurs, attendu",
+    [
+        ([1, 2, 3, 4], (1, 2, 4)),
+        ([4, 1, 3, 2], (1, 2, 4)),
+        ([10], (10, 10, 10)),
+        (list(range(1, 11)), (1, 5, 9)),
+        ([7, 3, 10, 1, 9, 2, 8, 4, 6, 5], (1, 5, 9)),
+    ],
+)
+def test_rangs(valeurs, attendu):
+    assert consommation.rangs(valeurs) == attendu
+
+
+def test_lancements(tmp_path):
+    lignes = rapport_de(
+        tmp_path,
+        {
+            "p/s1.jsonl": [
+                tour(
+                    "m1",
+                    blocs=[
+                        outil("t1", "Agent", {"subagent_type": "Explore", "model": "sonnet"}),
+                        outil("t2", "Agent", {"subagent_type": "Explore", "model": "sonnet"}),
+                        outil("t3", "Task", {}),
+                    ],
+                ),
+                tour(
+                    "m2",
+                    quand=VEILLE,
+                    blocs=[outil("t4", "Agent", {"subagent_type": "Plan", "model": "opus"})],
+                ),
+            ]
+        },
+    )
+    deux = "2 : type Explore, modèle demandé sonnet"
+    un = "1 : type (aucun), modèle demandé (non dit)"
+    assert lignes.index(deux) < lignes.index(un)
+    assert "sans modèle demandé : 1 sur 3" in lignes
+    assert not any("type Plan" in ligne for ligne in lignes)
+
+
+def test_outils_et_premier_mot(tmp_path):
+    lignes = rapport_de(
+        tmp_path,
+        {
+            "p/s1.jsonl": [
+                tour("m1", blocs=[outil("t1", "Bash", {"command": "git status"})]),
+                tour("m2", blocs=[outil("t2", "Bash", {"command": "git status"})]),
+                tour(
+                    "m3",
+                    blocs=[
+                        outil("t3", "PowerShell", {"command": "Get-ChildItem x"}),
+                        outil("t4", "Read", {}),
+                        outil("t5", "mcp__srv__lire", {}),
+                        outil("t6", "mcp__srv__ecrire", {}),
+                    ],
+                ),
+            ]
+        },
+    )
+    mots = lignes.index(TITRE_MOTS)
+    outils, apres = lignes[:mots], lignes[mots:]
+    for ligne in ("Bash : 2", "mcp__srv : 2", "PowerShell : 1", "Read : 1"):
+        assert ligne in outils
+    for ligne in ("git : 2", "Get-ChildItem : 1", ATTENTES + " : 0"):
+        assert ligne in apres
+    assert "Read : 1" not in apres
+
+
+def test_appels_d_attente(tmp_path):
+    lignes = rapport_de(
+        tmp_path,
+        {
+            "p/s1.jsonl": [
+                tour(
+                    "m1",
+                    blocs=[
+                        outil("t1", "Monitor", {}),
+                        outil("t2", "Bash", {"command": "sleep 5"}),
+                        outil("t3", "Bash", {"command": "timeout 3 x"}),
+                        outil("t4", "Bash", {"command": "until x; do"}),
+                        outil("t5", "Bash", {"command": "sleepy"}),
+                        outil("t6", "PowerShell", {"command": "Start-Sleep 1"}),
+                    ],
+                )
+            ]
+        },
+    )
+    assert ATTENTES + " : 4" in lignes
+
+
+def test_est_attente():
+    assert consommation.est_attente([QUAND, "Monitor", ""]) is True
+    assert consommation.est_attente([QUAND, "PowerShell", "timeout"]) is True
+    assert consommation.est_attente([QUAND, "Read", "sleep"]) is False
+    assert consommation.est_attente([QUAND, "Bash", "sleepy"]) is False
+
+
+def test_sections_vides(tmp_path):
+    lignes = rapport_de(tmp_path, {"p/s1.jsonl": [tour("m1", entree=10)]})
+    assert "agent : aucun dans la fenêtre" in lignes
+    assert "aucun agent dans la fenêtre" in lignes
+    assert "aucun lancement dans la fenêtre" in lignes
+    assert lignes.count("aucun appel d'outil dans la fenêtre") == 2
+    assert tranches(lignes) == [1, 0, 0, 0, 0]
+
+
+def test_les_plus_lourdes(tmp_path):
+    fichiers = {f"p/s{i}.jsonl": [tour(f"m{i}", entree=1000 * (i + 1))] for i in range(14)}
+    lignes = rapport_de(tmp_path, fichiers)
+    apres = lignes[lignes.index("## Les 12 plus lourdes") + 1 :]
+    assert len(apres) == 12
+    assert apres[0] == "14 000 | p | principale | 1 tours | 2026-11-28 | s13"
+    trois = rapport_de(tmp_path, fichiers, lourdes=3)
+    apres = trois[trois.index("## Les 3 plus lourdes") + 1 :]
+    assert len(apres) == 3
+    assert apres[2] == "12 000 | p | principale | 1 tours | 2026-11-28 | s11"
+
+
+def test_pourcent_et_nombre():
+    assert consommation.pourcent(1, 8) == 13
+    assert consommation.pourcent(1, 0) == 0
+    assert consommation.nombre(2.5) == "3"
+    assert consommation.nombre(1234567) == "1 234 567"
+    assert consommation.nombre(999.4) == "999"
+
+
+def test_aucun_tour_dans_la_fenetre(tmp_path):
+    avant = {"p/s1.jsonl": [tour("m1", entree=5, quand=VEILLE)]}
+    assert rapport_de(tmp_path, avant) == ["aucun tour dans la fenêtre"]
+    assert consommation.rapport([], DEPUIS, COEFFICIENTS, 12) == ["aucun tour dans la fenêtre"]

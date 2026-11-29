@@ -38,7 +38,9 @@ parmi les fichiers illisibles ; un poste qui déplace la configuration de Claude
 
 from __future__ import annotations
 
+import bisect
 import json
+import math
 import os
 import re
 import tempfile
@@ -401,3 +403,263 @@ def collecter(
         if cle not in neuf and os.path.exists(os.path.join(racine, *cle.split("/"))):
             neuf[cle] = fiche
     return fiches, neuf, comptes
+
+
+# --- Le rapport ---
+
+COEFFICIENTS = (1.0, 5.0, 1.25, 0.1)
+MOTS_D_ATTENTE = ("sleep", "timeout", "until")
+BORNES_DE_CONTEXTE = (50000, 150000, 300000, 500000)
+TRANCHES = ("< 50 k", "50-150 k", "150-300 k", "300-500 k", ">= 500 k")
+RE_IDENTIFIANT = re.compile(r"[A-Za-z0-9_-]{1,8}")
+
+
+def poids(tour: list, coefficients: tuple[float, float, float, float]) -> float:
+    """Le poids d'un tour : une somme pondérée de ses quatre compteurs."""
+    return sum(c * n for c, n in zip(coefficients, tour[2:6]))
+
+
+def contexte(tour: list) -> int:
+    """Le contexte d'un tour : entrée, écriture et lecture du cache."""
+    return tour[2] + tour[4] + tour[5]
+
+
+def rangs(valeurs: list[int]) -> tuple[int, int, int]:
+    """Le minimum, la médiane et le neuvième décile : le rang de `p` dixièmes est
+    `ceil(p × n / 10)`, en entiers."""
+    triees = sorted(valeurs)
+    n = len(triees)
+    return triees[0], triees[-(-5 * n // 10) - 1], triees[-(-9 * n // 10) - 1]
+
+
+def pourcent(part: float, total: float) -> int:
+    """Un pourcentage, la moitié vers le haut ; 0 si le total est nul."""
+    if not total:
+        return 0
+    return math.floor(100 * part / total + 0.5)
+
+
+def nombre(x: float) -> str:
+    """L'entier le plus proche, la moitié vers le haut, groupé par trois chiffres avec une espace."""
+    return f"{math.floor(x + 0.5):,}".replace(",", " ")
+
+
+def est_attente(outil: list) -> bool:
+    """Un appel d'attente : `Monitor`, ou `Bash` ou `PowerShell` dont le premier mot est `sleep`,
+    `timeout` ou `until`."""
+    return outil[1] == "Monitor" or (outil[1] in OUTILS_DE_COMMANDE and outil[2] in MOTS_D_ATTENTE)
+
+
+def identifiant(fiche: dict) -> str:
+    """Les 8 premiers caractères de la session, s'ils sont sûrs, `?` sinon ; pour un agent,
+    `<session>/<agent>`."""
+
+    def court(texte: str) -> str:
+        return texte[:8] if RE_IDENTIFIANT.fullmatch(texte[:8]) else "?"
+
+    if fiche["agent"] is None:
+        return court(fiche["session"])
+    return court(fiche["session"]) + "/" + court(fiche["agent"])
+
+
+def _k(x: float) -> str:
+    return nombre(x / 1000) + " k"
+
+
+def _coefficient(c: float) -> str:
+    return format(c, "g").replace(".", ",")
+
+
+def _classement(comptes: dict[str, int], combien: int) -> list[tuple[str, int]]:
+    return sorted(comptes.items(), key=lambda e: (-e[1], e[0]))[:combien]
+
+
+class _Cumul:
+    """Ce qu'un rôle ou un projet cumule : poids, tours, fichiers, modèles, tailles de contexte."""
+
+    def __init__(self) -> None:
+        self.poids = 0.0
+        self.tours = 0
+        self.fichiers = 0
+        self.workflows = 0
+        self.contexte = 0
+        self.au_dela = 0
+        self.tours_par_fichier: list[int] = []
+        self.modeles: dict[str, list[float]] = {}
+        self.tranches = [[0.0, 0] for _ in TRANCHES]
+
+    def ajouter(self, fiche: dict, tours: list, coefficients: tuple) -> None:
+        self.fichiers += 1
+        self.workflows += fiche["workflow"]
+        self.tours_par_fichier.append(len(tours))
+        for t in tours:
+            p, ctx = poids(t, coefficients), contexte(t)
+            self.poids += p
+            self.tours += 1
+            self.contexte += ctx
+            self.au_dela += ctx > 150000
+            modele = self.modeles.setdefault(t[1], [0.0, 0])
+            modele[0] += p
+            modele[1] += 1
+            tranche = self.tranches[bisect.bisect_right(BORNES_DE_CONTEXTE, ctx)]
+            tranche[0] += p
+            tranche[1] += 1
+
+
+def _lignes_du_role(cumul: _Cumul, total: float, agent: bool) -> list[str]:
+    if not cumul.tours:
+        return ["agent : aucun dans la fenêtre" if agent else "session principale : aucune dans la fenêtre"]
+    debut = f"{pourcent(cumul.poids, total)} % du poids, {cumul.tours} tours, {cumul.fichiers}"
+    if agent:
+        _, mediane, _ = rangs(cumul.tours_par_fichier)
+        entete = (
+            f"agent : {debut} agents, dont {cumul.workflows} de workflow ;"
+            f" tours par agent : médiane {mediane}, max {max(cumul.tours_par_fichier)}"
+        )
+    else:
+        entete = f"session principale : {debut} sessions"
+    modeles = sorted(cumul.modeles.items(), key=lambda e: (-e[1][0], e[0]))
+    return [
+        entete,
+        "  modèles : "
+        + ", ".join(f"{nom} {pourcent(p, cumul.poids)} % ({t} tours)" for nom, (p, t) in modeles),
+        "  contexte du tour : "
+        + ", ".join(
+            f"{libelle} {pourcent(p, cumul.poids)} % ({t})"
+            for libelle, (p, t) in zip(TRANCHES, cumul.tranches)
+        ),
+    ]
+
+
+def rapport(
+    fiches: list[dict],
+    depuis: str,
+    coefficients: tuple[float, float, float, float],
+    lourdes: int,
+) -> list[str]:
+    """Les lignes du rapport, de la ligne du poids aux plus lourdes. Un tour, un appel d'outil ou un
+    lancement est dans la fenêtre quand les 19 premiers caractères de son horodatage sont `>= depuis`.
+    Un fichier compte dans un rôle, un projet ou les plus lourdes s'il a au moins un tour dans la
+    fenêtre. Les compteurs s'agrègent en un passage sur les fiches."""
+    composantes = [0.0] * 4
+    roles = {"principal": _Cumul(), "agent": _Cumul()}
+    projets: dict[str, dict[str, _Cumul]] = {}
+    premiers: dict[str, list[int]] = {}
+    modeles: dict[str, list[float]] = {}
+    outils: dict[str, int] = {}
+    mots: dict[str, int] = {}
+    attentes = 0
+    lancements: dict[tuple[str, str], int] = {}
+    lourds: list[tuple[float, str, str, str, int, str]] = []
+    for fiche in fiches:
+        for o in fiche["outils"]:
+            if o[0][:19] < depuis:
+                continue
+            outils[o[1]] = outils.get(o[1], 0) + 1
+            if o[1] in OUTILS_DE_COMMANDE:
+                mots[o[2]] = mots.get(o[2], 0) + 1
+            attentes += est_attente(o)
+        for lancement in fiche["lancements"]:
+            if lancement[0][:19] >= depuis:
+                cle = (lancement[1], lancement[2])
+                lancements[cle] = lancements.get(cle, 0) + 1
+        dans = [t for t in fiche["tours"] if t[0][:19] >= depuis]
+        if not dans:
+            continue
+        role = fiche["role"]
+        roles[role].ajouter(fiche, dans, coefficients)
+        projet = projets.setdefault(fiche["projet"], {"principal": _Cumul(), "agent": _Cumul()})
+        projet[role].ajouter(fiche, dans, coefficients)
+        if role == "agent" and fiche["tours"][0][0][:19] >= depuis:
+            premiers.setdefault(fiche["projet"], []).append(contexte(fiche["tours"][0]))
+        for t in dans:
+            for i in range(4):
+                composantes[i] += coefficients[i] * t[2 + i]
+            modele = modeles.setdefault(t[1], [0.0, 0])
+            modele[0] += poids(t, coefficients)
+            modele[1] += 1
+        lourds.append(
+            (
+                sum(poids(t, coefficients) for t in dans),
+                fiche["projet"],
+                "agent" if role == "agent" else "principale",
+                identifiant(fiche),
+                len(dans),
+                max(t[0] for t in dans)[:10],
+            )
+        )
+    if not lourds:
+        return ["aucun tour dans la fenêtre"]
+    total = sum(composantes)
+    coef = [_coefficient(x) for x in coefficients]
+    part = [pourcent(x, total) for x in composantes]
+    lignes = [
+        (
+            "poids (une approximation : ni la formule du quota, ni le prix des modèles)"
+            f" = {coef[0]} × entrée + {coef[1]} × sortie + {coef[2]} × écriture du cache"
+            f" + {coef[3]} × lecture du cache"
+        ),
+        (
+            f"composition : entrée {part[0]} %, sortie {part[1]} %, écriture du cache {part[2]} %,"
+            f" lecture du cache {part[3]} % ; poids total {nombre(total)}"
+        ),
+        "## Par rôle",
+        *_lignes_du_role(roles["principal"], total, False),
+        *_lignes_du_role(roles["agent"], total, True),
+        "## Par projet",
+    ]
+    classement = sorted(
+        projets.items(), key=lambda e: (-(e[1]["principal"].poids + e[1]["agent"].poids), e[0])
+    )
+    for nom, p in classement:
+        poids_p = p["principal"].poids + p["agent"].poids
+        tours = p["principal"].tours + p["agent"].tours
+        ctx = p["principal"].contexte + p["agent"].contexte
+        au_dela = p["principal"].au_dela + p["agent"].au_dela
+        lignes.append(
+            f"{nom} : {pourcent(poids_p, total)} % du poids, {p['principal'].fichiers} sessions,"
+            f" {p['agent'].fichiers} agents, {tours} tours,"
+            f" agents {pourcent(p['agent'].poids, poids_p)} %,"
+            f" contexte moyen {_k(ctx / tours)}, {au_dela} tours au-delà de 150 k"
+        )
+    lignes.append("## Par modèle")
+    for nom, (p, t) in sorted(modeles.items(), key=lambda e: (-e[1][0], e[0])):
+        lignes.append(f"{nom} : {pourcent(p, total)} % du poids, {t} tours")
+    lignes.append("## Premier tour des agents (jetons de contexte)")
+    if not premiers:
+        lignes.append("aucun agent dans la fenêtre")
+    else:
+        tous = [c for valeurs in premiers.values() for c in valeurs]
+        par_projet = sorted(premiers.items(), key=lambda e: (-len(e[1]), e[0]))
+        for nom, valeurs in [*par_projet, ("tous", tous)]:
+            minimum, mediane, decile = rangs(valeurs)
+            lignes.append(
+                f"{nom} : {len(valeurs)} agents, min {_k(minimum)}, médiane {_k(mediane)},"
+                f" 9e décile {_k(decile)}"
+            )
+    lignes.append("## Lancements d'agents (outil Agent ou Task)")
+    if not lancements:
+        lignes.append("aucun lancement dans la fenêtre")
+    else:
+        for (type_, demande), n in sorted(lancements.items(), key=lambda e: (-e[1], e[0])):
+            lignes.append(f"{n} : type {type_}, modèle demandé {demande}")
+        sans = sum(n for (_, demande), n in lancements.items() if demande == "(non dit)")
+        lignes.append(f"sans modèle demandé : {sans} sur {sum(lancements.values())}")
+    lignes.append(
+        f"agents de workflow, dont le modèle demandé n'est pas lu : {roles['agent'].workflows}"
+    )
+    lignes.append("## Outils (appels)")
+    if not outils:
+        lignes.append("aucun appel d'outil dans la fenêtre")
+    lignes += [f"{nom} : {n}" for nom, n in _classement(outils, 20)]
+    lignes.append("## Premier mot des commandes (Bash, PowerShell)")
+    if not mots:
+        lignes.append("aucun appel d'outil dans la fenêtre")
+    lignes += [f"{mot} : {n}" for mot, n in _classement(mots, 25)]
+    lignes.append(f"appels d'attente (Monitor, sleep, timeout, until) : {attentes}")
+    lignes.append(f"## Les {lourdes} plus lourdes")
+    for p, projet, genre, ident, n, jour in sorted(lourds, key=lambda e: (-e[0], e[1], e[3]))[
+        :lourdes
+    ]:
+        lignes.append(f"{nombre(p)} | {projet} | {genre} | {n} tours | {jour} | {ident}")
+    return lignes
