@@ -20,6 +20,8 @@ import consommation
 # Un texte unique, porté par chaque champ de contenu des sessions du banc : la fiche ne le garde jamais.
 MARQUEUR = "Zorglub-c0a7e2"
 QUAND = "2026-11-28T10:00:00.000Z"
+QUAND_2 = "2026-11-28T10:00:01.000Z"
+QUAND_3 = "2026-11-28T10:00:02.000Z"
 
 
 def tour(
@@ -84,23 +86,29 @@ def fiche_de(tmp_path, lignes, relatif="p/s1.jsonl"):
 
 
 def test_un_message_sur_plusieurs_lignes_compte_une_fois(tmp_path):
+    # chaque ligne du message porte son propre horodatage : le tour garde celui de la première
     usage = {"entree": 10, "sortie": 20, "ecriture": 30, "lecture": 40}
     fiche = fiche_de(
         tmp_path,
         [
-            tour("m1", blocs=[{"type": "text", "text": "a"}], **usage),
-            tour("m1", blocs=[{"type": "thinking", "thinking": "b"}], **usage),
-            tour("m1", blocs=[outil("t1", "Read", {})], **usage),
+            tour("m1", blocs=[{"type": "text", "text": "a"}], quand=QUAND, **usage),
+            tour("m1", blocs=[{"type": "thinking", "thinking": "b"}], quand=QUAND_2, **usage),
+            tour("m1", blocs=[outil("t1", "Read", {})], quand=QUAND_3, **usage),
         ],
     )
     assert fiche["tours"] == [[QUAND, "claude-sonnet-5-5", 10, 20, 30, 40]]
-    assert fiche["outils"] == [[QUAND, "Read", ""]]
+    assert [o[1:] for o in fiche["outils"]] == [["Read", ""]]
 
 
 def test_un_appel_d_outil_compte_une_fois(tmp_path):
+    # le même appel sur deux lignes d'horodatages distincts : un seul appel, au premier horodatage
     bloc = outil("t1", "Read", {})
-    fiche = fiche_de(tmp_path, [tour("m1", blocs=[bloc]), tour("m1", blocs=[bloc])])
-    assert len(fiche["outils"]) == 1
+    fiche = fiche_de(
+        tmp_path,
+        [tour("m1", blocs=[bloc], quand=QUAND), tour("m1", blocs=[bloc], quand=QUAND_2)],
+    )
+    assert fiche["outils"] == [[QUAND, "Read", ""]]
+    assert len(fiche["tours"]) == 1
 
 
 def test_ligne_illisible_comptee(tmp_path):
@@ -170,6 +178,12 @@ CAS_INCONNUS = {
     "Agent sans input": _modifie(
         ["message", "content"], [{"type": "tool_use", "id": "t1", "name": "Agent"}]
     ),
+    "horodatage avec caractere de trop": _modifie(["timestamp"], QUAND + "x"),
+    "outil sans id": _modifie(
+        ["message", "content"], [{"type": "tool_use", "name": "Read", "input": {}}]
+    ),
+    "sans type": _modifie(["type"], _ABSENT),
+    "type non texte": _modifie(["type"], 3),
     "ligne liste": lambda: "[1]",
 }
 
@@ -188,6 +202,14 @@ def test_synthetique_ecarte(tmp_path):
     assert fiche["synthetiques"] == 1
     assert fiche["tours"] == []
     assert fiche["inconnues"] == 0
+
+
+def test_synthetique_mal_forme_est_de_forme_inconnue(tmp_path):
+    ligne = tour("m1", modele="<synthetic>")
+    ligne["message"]["usage"]["input_tokens"] = "12"
+    fiche = fiche_de(tmp_path, [ligne])
+    assert (fiche["inconnues"], fiche["synthetiques"]) == (1, 0)
+    assert fiche["tours"] == []
 
 
 def test_autres_types_ignores(tmp_path):
@@ -231,6 +253,7 @@ def test_role_et_identifiants(tmp_path, relatif, sidechain, attendu):
         ("C--a--claude-worktrees-b-worktrees-c", "C--a"),
         ("-worktrees-b", "-worktrees-b"),
         ("C--" + "x" * 27, "C--" + "x" * 27),
+        ("C--" + "x" * 28, "…-" + "x" * 28),
         ("C--" + "x" * 37, "…" + "x" * 29),
         ("C--projet-é", "C--projet-é"),
         ("C--a\x07b", "C--a?b"),
@@ -471,6 +494,40 @@ def test_fichier_disparu_retire_du_cache(tmp_path):
     assert len(fiches) == 3
 
 
+def _lier(lien, cible):
+    """Un dossier lié : une jonction sous Windows, sinon un lien symbolique ; le test se saute quand
+    le système refuse."""
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(lien), str(cible)],
+                check=True,
+                capture_output=True,
+            )
+            return
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    try:
+        os.symlink(cible, lien, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("le système refuse de créer un dossier lié")
+
+
+def test_dossier_lie_non_suivi(tmp_path):
+    racine = racine_de_quatre(tmp_path)
+    _lier(racine / "lien", racine / "p")
+    assert (racine / "lien" / "s1.jsonl").is_file()
+    fichiers, _, _, erreurs = consommation.inventaire(racine, DEPUIS_NS)
+    relatifs = sorted(f[0].relative_to(racine).as_posix() for f in fichiers)
+    assert relatifs == [
+        "p/s1.jsonl",
+        "p/s1/subagents/agent-a1.jsonl",
+        "p/s2.jsonl",
+        "q/s3.jsonl",
+    ]
+    assert erreurs == 0
+
+
 def test_cle_du_cache_en_posix(tmp_path):
     ecrire(tmp_path, "p/s1/subagents/agent-a1.jsonl", [tour("m1")])
     date(tmp_path / "p" / "s1" / "subagents" / "agent-a1.jsonl", MAINTENANT_NS)
@@ -551,7 +608,7 @@ def test_formes_d_agent_et_fichier_a_la_racine(tmp_path):
 
 
 def _entete(r, **autre):
-    base = {"version": 1, "racine": str(r), "fiches": {}}
+    base = {"version": 2, "racine": str(r), "fiches": {}}
     base.update(autre)
     return base
 
@@ -561,7 +618,9 @@ def _entete(r, **autre):
     [
         ('{"vers', "cache : illisible, refait"),
         ("[]", "cache : illisible, refait"),
-        (lambda r: json.dumps(_entete(r, version=2)), "cache : d'une autre version, refait"),
+        (lambda r: json.dumps(_entete(r, version=1)), "cache : d'une autre version, refait"),
+        (lambda r: json.dumps(_entete(r, version=3)), "cache : d'une autre version, refait"),
+        (lambda r: json.dumps(_entete(r, fiches=[])), "cache : illisible, refait"),
         (lambda r: json.dumps(_entete(r, version=True)), "cache : d'une autre version, refait"),
         (
             lambda r: json.dumps(_entete(r, racine="/ailleurs")),
@@ -618,6 +677,33 @@ def test_cache_fiche_au_mauvais_type(tmp_path):
     assert consommation.charger_cache(chemin, racine) == ({}, None)
 
 
+def test_cache_outils_et_lancements_mal_formes(tmp_path):
+    racine = racine_de_quatre(tmp_path / "sessions")
+    _, cache, _ = consommation.collecter(racine, DEPUIS_NS, {})
+    fiche = cache["p/s1.jsonl"]
+    assert consommation.fiche_valide(fiche) is True
+    for cle, mauvais in (
+        ("outils", [[QUAND, "Read"]]),
+        ("outils", [[QUAND, "Read", 3]]),
+        ("outils", "Read"),
+        ("lancements", [[QUAND, "Explore"]]),
+        ("lancements", [[QUAND, "Explore", 3]]),
+        ("lancements", "Explore"),
+    ):
+        assert consommation.fiche_valide({**fiche, cle: mauvais}) is False, (cle, mauvais)
+
+
+def test_cache_meme_racine_relative_ou_absolue(tmp_path, monkeypatch):
+    racine = tmp_path / "racine"
+    racine.mkdir()
+    monkeypatch.chdir(tmp_path)
+    chemin = tmp_path / "cache.json"
+    assert consommation.ecrire_cache(chemin, Path("racine"), {}) is True
+    assert consommation.charger_cache(chemin, racine) == ({}, None)
+    assert consommation.ecrire_cache(chemin, racine, {}) is True
+    assert consommation.charger_cache(chemin, Path("racine")) == ({}, None)
+
+
 def test_cache_aller_retour(tmp_path):
     racine = racine_de_quatre(tmp_path / "sessions")
     ecrire(racine, "p/s5.jsonl", [tour("m9", blocs=[outil("t1", "Bash", {"command": "ls -la"})])])
@@ -630,7 +716,7 @@ def test_cache_aller_retour(tmp_path):
     assert b"\r" not in brut
     assert MARQUEUR.encode("utf-8") not in brut
     contenu = json.loads(brut.decode("utf-8"))
-    assert contenu["version"] == 1
+    assert contenu["version"] == 2
     assert contenu["racine"] == str(racine)
     assert consommation.charger_cache(chemin, racine) == (cache, None)
 
@@ -648,6 +734,17 @@ def test_cache_remplacement_refuse(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "replace", refuse)
     dossier = tmp_path / "cache"
     assert consommation.ecrire_cache(dossier / "c.json", tmp_path, {}) is False
+    assert list(dossier.iterdir()) == []
+
+
+def test_cache_interruption_retire_le_temporaire(tmp_path, monkeypatch):
+    def interrompt(*_args, **_kw):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(os, "replace", interrompt)
+    dossier = tmp_path / "cache"
+    with pytest.raises(KeyboardInterrupt):
+        consommation.ecrire_cache(dossier / "c.json", tmp_path, {})
     assert list(dossier.iterdir()) == []
 
 
@@ -692,6 +789,10 @@ def test_dans_un_depot(tmp_path, monkeypatch):
     (tmp_path / "d2" / ".git").write_text("gitdir: ailleurs\n", encoding="utf-8")
     assert consommation.dans_un_depot(tmp_path / "d2" / "c.json") is True
     monkeypatch.chdir(tmp_path / "d1")
+    assert consommation.dans_un_depot(Path("x.json")) is True
+    # un chemin relatif se juge sur ses parents absolus, non sur « . »
+    (tmp_path / "d1" / "sous").mkdir()
+    monkeypatch.chdir(tmp_path / "d1" / "sous")
     assert consommation.dans_un_depot(Path("x.json")) is True
 
 
@@ -781,6 +882,17 @@ def test_par_role(tmp_path):
     assert lignes[agent + 2].startswith("  contexte du tour : ")
 
 
+def test_tours_par_agent(tmp_path):
+    lignes = rapport_de(
+        tmp_path,
+        {
+            "p/s1/subagents/agent-a1.jsonl": petits_tours(1, sidechain=True),
+            "p/s1/subagents/agent-a2.jsonl": petits_tours(3, sidechain=True),
+        },
+    )
+    assert "tours par agent : médiane 1, max 3" in une_ligne(lignes, "agent : ")
+
+
 def tranches(lignes):
     ligne = next(x for x in lignes if x.startswith("  contexte du tour : "))
     return [int(n) for n in re.findall(r"\((\d+)\)", ligne)]
@@ -840,6 +952,19 @@ def test_premier_tour_des_agents(tmp_path):
     assert "tous : 4 agents, min 10 k, médiane 20 k, 9e décile 40 k" in lignes
 
 
+def test_le_premier_tour_n_est_pas_le_plus_gros(tmp_path):
+    fichiers = {
+        "p/s1/subagents/agent-a1.jsonl": [
+            tour("m1", lecture=10000, sidechain=True),
+            tour("m2", lecture=90000, sidechain=True),
+        ]
+    }
+    lignes = rapport_de(tmp_path, fichiers)
+    assert "p : 1 agents, min 10 k, médiane 10 k, 9e décile 10 k" in lignes
+    assert "tous : 1 agents, min 10 k, médiane 10 k, 9e décile 10 k" in lignes
+    assert alertes_de(tmp_path / "x", fichiers) == AUCUNE
+
+
 def test_agent_a_cheval_sur_la_fenetre_rapport(tmp_path):
     fichiers = quatre_agents()
     fichiers["p/s1/subagents/agent-a5.jsonl"] = [
@@ -859,6 +984,8 @@ def test_agent_a_cheval_sur_la_fenetre_rapport(tmp_path):
         ([1, 2, 3, 4], (1, 2, 4)),
         ([4, 1, 3, 2], (1, 2, 4)),
         ([10], (10, 10, 10)),
+        ([1, 2, 3], (1, 2, 3)),
+        ([1, 2, 3, 4, 5], (1, 3, 5)),
         (list(range(1, 11)), (1, 5, 9)),
         ([7, 3, 10, 1, 9, 2, 8, 4, 6, 5], (1, 5, 9)),
     ],
@@ -911,6 +1038,15 @@ def test_outils_et_premier_mot(tmp_path):
                         outil("t6", "mcp__srv__ecrire", {}),
                     ],
                 ),
+                # un tour d'avant la fenêtre : ses appels ne comptent pas
+                tour(
+                    "m4",
+                    quand=VEILLE,
+                    blocs=[
+                        outil("t7", "Bash", {"command": "git status"}),
+                        outil("t8", "Monitor", {}),
+                    ],
+                ),
             ]
         },
     )
@@ -961,6 +1097,15 @@ def test_sections_vides(tmp_path):
     assert tranches(lignes) == [1, 0, 0, 0, 0]
 
 
+def test_outils_sans_commande(tmp_path):
+    lignes = rapport_de(tmp_path, {"p/s1.jsonl": [tour("m1", blocs=[outil("t1", "Read", {})])]})
+    assert lignes[lignes.index("## Outils (appels)") + 1] == "Read : 1"
+    mots = lignes.index(TITRE_MOTS)
+    assert lignes[mots + 1] == "aucune commande Bash ou PowerShell dans la fenêtre"
+    assert lignes[mots + 2] == ATTENTES + " : 0"
+    assert "aucun appel d'outil dans la fenêtre" not in lignes
+
+
 def test_les_plus_lourdes(tmp_path):
     fichiers = {f"p/s{i}.jsonl": [tour(f"m{i}", entree=1000 * (i + 1))] for i in range(14)}
     lignes = rapport_de(tmp_path, fichiers)
@@ -971,6 +1116,108 @@ def test_les_plus_lourdes(tmp_path):
     apres = trois[trois.index("## Les 3 plus lourdes") + 1 :]
     assert len(apres) == 3
     assert apres[2] == "12 000 | p | principale | 1 tours | 2026-11-28 | s11"
+
+
+def test_par_modele(tmp_path):
+    lignes = rapport_de(
+        tmp_path,
+        {
+            "p/s1.jsonl": [
+                tour("m1", modele="claude-sonnet-5-5", entree=1000),
+                tour("m2", modele="claude-opus-5-5", entree=3000),
+            ]
+        },
+    )
+    debut = lignes.index("## Par modèle")
+    assert lignes[debut + 1 : debut + 3] == [
+        "claude-opus-5-5 : 75 % du poids, 1 tours",
+        "claude-sonnet-5-5 : 25 % du poids, 1 tours",
+    ]
+
+
+def test_agents_de_workflow(tmp_path):
+    lignes = rapport_de(
+        tmp_path,
+        {
+            "p/s1/subagents/workflows/wf_1/agent-a1.jsonl": [tour("m1", entree=1, sidechain=True)],
+            "p/s1/subagents/agent-a2.jsonl": [tour("m2", entree=1, sidechain=True)],
+            # une fiche principale marquée workflow (un chemin que l'inventaire n'admet pas) : elle
+            # n'est pas un agent
+            "p/workflows/s9.jsonl": [tour("m3", entree=1)],
+        },
+    )
+    assert "agents de workflow, dont le modèle demandé n'est pas lu : 1" in lignes
+
+
+def test_dernier_jour_des_plus_lourdes(tmp_path):
+    lignes = rapport_de(
+        tmp_path,
+        {
+            "p/s1.jsonl": [
+                tour("m1", entree=1000, quand="2026-11-20T10:00:00.000Z"),
+                tour("m2", entree=1000, quand="2026-11-25T10:00:00.000Z"),
+                tour("m3", entree=1000, quand="2026-11-22T10:00:00.000Z"),
+            ]
+        },
+    )
+    assert "3 000 | p | principale | 3 tours | 2026-11-25 | s1" in lignes
+
+
+def test_identifiant_coupe_a_huit_caracteres(tmp_path):
+    lignes = rapport_de(
+        tmp_path,
+        {
+            "p/abcdefghijkl.jsonl": [tour("m1", entree=1000)],
+            "p/abcdefghijkl/subagents/agent-ABCDEFGHIJKL.jsonl": [
+                tour("m2", entree=500, sidechain=True)
+            ],
+        },
+    )
+    assert "1 000 | p | principale | 1 tours | 2026-11-28 | abcdefgh" in lignes
+    assert "500 | p | agent | 1 tours | 2026-11-28 | abcdefgh/ABCDEFGH" in lignes
+
+
+def test_agents_seuls_sans_session_principale(tmp_path):
+    lignes = rapport_de(tmp_path, {AGENT: [tour("m1", entree=1, sidechain=True)]})
+    assert "session principale : aucune dans la fenêtre" in lignes
+
+
+def test_limite_de_vingt_outils(tmp_path):
+    blocs = [outil(f"t{i}", f"Out{i:02d}", {}) for i in range(1, 22)]
+    lignes = rapport_de(tmp_path, {"p/s1.jsonl": [tour("m1", blocs=blocs)]})
+    debut = lignes.index("## Outils (appels)")
+    assert lignes[debut + 1 : lignes.index(TITRE_MOTS)] == [f"Out{i:02d} : 1" for i in range(1, 21)]
+
+
+def test_limite_de_vingt_cinq_mots(tmp_path):
+    blocs = [outil(f"t{i}", "Bash", {"command": f"w{i:02d}"}) for i in range(1, 27)]
+    lignes = rapport_de(tmp_path, {"p/s1.jsonl": [tour("m1", blocs=blocs)]})
+    debut = lignes.index(TITRE_MOTS)
+    fin = lignes.index(ATTENTES + " : 0")
+    assert lignes[debut + 1 : fin] == [f"w{i:02d} : 1" for i in range(1, 26)]
+
+
+def test_lancement_et_premier_tour_a_la_borne(tmp_path):
+    pile = DEPUIS + ".000Z"
+    agent = [tour("m2", lecture=70000, quand=pile, sidechain=True)]
+    lignes = rapport_de(
+        tmp_path,
+        {
+            "p/s1.jsonl": [
+                tour(
+                    "m1",
+                    quand=pile,
+                    blocs=[outil("t1", "Agent", {"subagent_type": "Explore", "model": "sonnet"})],
+                )
+            ],
+            AGENT: agent,
+        },
+    )
+    assert "1 : type Explore, modèle demandé sonnet" in lignes
+    assert "tous : 1 agents, min 70 k, médiane 70 k, 9e décile 70 k" in lignes
+    alerte, n = alertes_de(tmp_path, {AGENT: agent})
+    assert n == 1
+    assert "alerte : p s1/a1 : agent parti de 70 000 jetons (seuil 60 000)" in alerte
 
 
 def test_pourcent_et_nombre():
@@ -1002,7 +1249,7 @@ def petits_tours(n, **reste):
     return [tour(f"m{i}", entree=1, **reste) for i in range(n)]
 
 
-def attentes(de_chaque, en_plus=()):
+def attentes(de_chaque, en_plus=(), quand=QUAND):
     """Un tour dont les blocs font `de_chaque` appels de chacune des quatre sortes d'attente, puis
     les commandes `Bash` de `en_plus`."""
     sortes = [
@@ -1017,7 +1264,7 @@ def attentes(de_chaque, en_plus=()):
         for j in range(de_chaque)
     ]
     blocs += [outil(f"e{k}", "Bash", {"command": c}) for k, c in enumerate(en_plus)]
-    return [tour("m1", blocs=blocs)]
+    return [tour("m1", blocs=blocs, quand=quand)]
 
 
 def test_alerte_premier_tour(tmp_path):
@@ -1130,8 +1377,13 @@ def test_agent_a_cheval_sur_la_fenetre_alerte(tmp_path):
 
 def test_alertes_hors_fenetre(tmp_path):
     fichiers = {
-        "p/s1.jsonl": [tour("m1", entree=400000, quand=VEILLE)],
-        AGENT: [tour(f"m{i}", entree=90000, quand=VEILLE) for i in range(100)],
+        "p/s1.jsonl": [
+            tour("m0", entree=400000, quand=VEILLE),
+            *attentes(5, ("sleep 9",), quand=VEILLE),
+        ],
+        AGENT: [
+            tour(f"m{i}", modele="claude-opus-5-5", entree=90000, quand=VEILLE) for i in range(100)
+        ],
     }
     assert alertes_de(tmp_path, fichiers) == AUCUNE
 
@@ -1157,6 +1409,22 @@ def test_ordre_des_alertes(tmp_path):
         "alerte : q s2 : 1 tours au-delà de 300 000 jetons de contexte, le plus gros à 500 000",
         "alerte : p s1 : 1 tours au-delà de 300 000 jetons de contexte, le plus gros à 400 000",
         "5 alertes",
+    ]
+
+
+def test_alertes_de_meme_valeur_par_projet_puis_identifiant(tmp_path):
+    fichiers = {
+        "b/s1.jsonl": [tour("m1", entree=400000)],
+        "a/s2.jsonl": [tour("m1", entree=400000)],
+        "a/s1.jsonl": [tour("m1", entree=400000)],
+    }
+    lignes, n = alertes_de(tmp_path, fichiers)
+    assert n == 3
+    suite = "1 tours au-delà de 300 000 jetons de contexte, le plus gros à 400 000"
+    assert lignes[2:5] == [
+        f"alerte : a s1 : {suite}",
+        f"alerte : a s2 : {suite}",
+        f"alerte : b s1 : {suite}",
     ]
 
 
@@ -1235,10 +1503,19 @@ USAGES_REFUSES = [
     ["--inconnue"],
     ["--racine", "ABSENT"],
     ["--racine", "FICHIER"],
+    ["--racine", ""],
+    ["--cache", ""],
 ]
 
 
-def test_codes_de_sortie(tmp_path, capsys):
+def test_codes_de_sortie(tmp_path, capsys, monkeypatch):
+    # une valeur vide ne doit toucher ni le dossier courant ni le cache réel, même si elle passait
+    (tmp_path / "ailleurs").mkdir()
+    monkeypatch.chdir(tmp_path / "ailleurs")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "cache-defaut"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache-defaut"))
+    monkeypatch.setenv("HOME", str(tmp_path / "ailleurs"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "ailleurs"))
     poser(tmp_path / "racine", {"p/s1.jsonl": [tour("m1", entree=5)]})
     assert lancer(capsys, tmp_path)[0] == 0
     poser(tmp_path / "racine", {"p/s1.jsonl": [tour("m1", entree=300001)]})
@@ -1265,6 +1542,82 @@ def test_codes_de_sortie(tmp_path, capsys):
     code, lignes, _ = lancer(capsys, tmp_path, "--help")
     assert code == 0
     assert lignes
+
+
+def test_aide_dit_les_options_et_leurs_defauts(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "200")
+    code, lignes, _ = lancer(capsys, tmp_path, "--help", racine=False, cache=False)
+    assert code == 0
+    blocs = {}
+    courant = None
+    for ligne in lignes:
+        if ligne.startswith("  --"):
+            courant = ligne.split()[0].rstrip(",")
+            blocs[courant] = ligne.strip()
+        elif ligne.startswith(" ") and courant:
+            blocs[courant] += " " + ligne.strip()
+    defauts = {
+        "--jours": "14",
+        "--lourdes": "12",
+        "--seuil-premier-tour": "60000",
+        "--seuil-tours-agent": "80",
+        "--seuil-contexte": "300000",
+        "--seuil-attentes": "20",
+        "--seuil-tours-principal": "2000",
+        "--modele-agent": "opus",
+        "--poids-entree": "1.0",
+        "--poids-sortie": "5.0",
+        "--poids-ecriture": "1.25",
+        "--poids-lecture": "0.1",
+    }
+    for nom, defaut in defauts.items():
+        assert re.search(rf"(?<![\w.]){re.escape(defaut)}(?!\w)", blocs[nom]), (nom, blocs[nom])
+    for nom in ("--racine", "--cache", "--sans-cache"):
+        assert nom in blocs
+    for nom, texte in blocs.items():
+        if nom != "--help":
+            assert len(texte.split()) >= 4, (nom, texte)  # une aide qui dit quelque chose
+
+
+def test_fenetre_des_fichiers_de_bout_en_bout(tmp_path, capsys):
+    poser(tmp_path / "racine", {"p/s1.jsonl": [tour("m1", entree=5)], "p/s2.jsonl": [tour("m2")]})
+    date(tmp_path / "racine" / "p" / "s2.jsonl", MAINTENANT_NS - 15 * 86400 * 10**9)
+    _, lignes, _ = lancer(capsys, tmp_path)
+    assert lignes[1].startswith(
+        "lecture : 1 fichiers ouverts, 0 pris au cache, 1 hors de la fenêtre, 0 autres .jsonl"
+        " ignorés ;"
+    )
+
+
+def test_ligne_de_lecture_non_nulle(tmp_path, capsys):
+    poser(
+        tmp_path / "racine",
+        {
+            "p/s1.jsonl": [
+                tour("m1", entree=5),
+                "{pas du json",
+                {"type": "assistant"},
+                {"type": "assistant", "message": []},
+                tour("m2", modele="<synthetic>"),
+                tour("m3", modele="<synthetic>"),
+                tour("m4", modele="<synthetic>"),
+            ]
+        },
+    )
+    _, lignes, _ = lancer(capsys, tmp_path)
+    assert lignes[1] == (
+        "lecture : 1 fichiers ouverts, 0 pris au cache, 0 hors de la fenêtre, 0 autres .jsonl"
+        " ignorés ; 1 lignes illisibles, 2 de forme inconnue, 3 messages synthétiques écartés ;"
+        " 0 fichiers ou dossiers illisibles"
+    )
+
+
+def test_seuil_a_zero_admis(tmp_path, capsys):
+    poser(tmp_path / "racine", {"p/s1.jsonl": [tour("m1", blocs=[outil("t1", "Monitor", {})])]})
+    assert lancer(capsys, tmp_path, "--sans-cache")[0] == 0
+    code, lignes, _ = lancer(capsys, tmp_path, "--sans-cache", "--seuil-attentes", "0")
+    assert code == 1
+    assert "alerte : p s1 : 1 appels d'attente (seuil 0)" in lignes
 
 
 def test_cache_dans_un_depot_refuse(tmp_path, capsys, monkeypatch):
