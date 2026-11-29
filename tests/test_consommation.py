@@ -528,6 +528,13 @@ def test_dossier_lie_non_suivi(tmp_path):
     assert erreurs == 0
 
 
+def test_dossier_lie_non_suivi_par_les_attributs_de_reparse(tmp_path, monkeypatch):
+    if os.name != "nt":
+        pytest.skip("une jonction ne se crée que sous Windows")
+    monkeypatch.delattr(os.path, "isjunction", raising=False)
+    test_dossier_lie_non_suivi(tmp_path)
+
+
 def test_cle_du_cache_en_posix(tmp_path):
     ecrire(tmp_path, "p/s1/subagents/agent-a1.jsonl", [tour("m1")])
     date(tmp_path / "p" / "s1" / "subagents" / "agent-a1.jsonl", MAINTENANT_NS)
@@ -622,6 +629,7 @@ def _entete(r, **autre):
         (lambda r: json.dumps(_entete(r, version=3)), "cache : d'une autre version, refait"),
         (lambda r: json.dumps(_entete(r, fiches=[])), "cache : illisible, refait"),
         (lambda r: json.dumps(_entete(r, version=True)), "cache : d'une autre version, refait"),
+        (lambda r: json.dumps(_entete(r, version=2.0)), "cache : d'une autre version, refait"),
         (
             lambda r: json.dumps(_entete(r, racine="/ailleurs")),
             "cache : d'une autre racine, refait",
@@ -1123,15 +1131,15 @@ def test_par_modele(tmp_path):
         tmp_path,
         {
             "p/s1.jsonl": [
-                tour("m1", modele="claude-sonnet-5-5", entree=1000),
-                tour("m2", modele="claude-opus-5-5", entree=3000),
+                tour("m1", modele="claude-opus-5-5", entree=1000),
+                tour("m2", modele="claude-sonnet-5-5", entree=3000),
             ]
         },
     )
     debut = lignes.index("## Par modèle")
     assert lignes[debut + 1 : debut + 3] == [
-        "claude-opus-5-5 : 75 % du poids, 1 tours",
-        "claude-sonnet-5-5 : 25 % du poids, 1 tours",
+        "claude-sonnet-5-5 : 75 % du poids, 1 tours",
+        "claude-opus-5-5 : 25 % du poids, 1 tours",
     ]
 
 
@@ -1141,12 +1149,24 @@ def test_agents_de_workflow(tmp_path):
         {
             "p/s1/subagents/workflows/wf_1/agent-a1.jsonl": [tour("m1", entree=1, sidechain=True)],
             "p/s1/subagents/agent-a2.jsonl": [tour("m2", entree=1, sidechain=True)],
-            # une fiche principale marquée workflow (un chemin que l'inventaire n'admet pas) : elle
-            # n'est pas un agent
-            "p/workflows/s9.jsonl": [tour("m3", entree=1)],
         },
     )
     assert "agents de workflow, dont le modèle demandé n'est pas lu : 1" in lignes
+
+
+@pytest.mark.parametrize(
+    "relatif, attendu",
+    [
+        ("workflows/s1/subagents/agent-a1.jsonl", False),
+        ("workflows/s1.jsonl", False),
+        ("p/s1/subagents/workflows/wf_x/agent-a2.jsonl", True),
+        ("p/s1/subagents/agent-a3.jsonl", False),
+        ("p/agent-a4.jsonl", False),
+    ],
+)
+def test_drapeau_workflow_apres_subagents(tmp_path, relatif, attendu):
+    fiche = fiche_de(tmp_path, [tour("m1")], relatif=relatif)
+    assert fiche["workflow"] is attendu
 
 
 def test_dernier_jour_des_plus_lourdes(tmp_path):
@@ -1544,8 +1564,23 @@ def test_codes_de_sortie(tmp_path, capsys, monkeypatch):
     assert lignes
 
 
+def test_raisons_des_valeurs_vides(tmp_path, capsys, monkeypatch):
+    (tmp_path / "ailleurs").mkdir()
+    monkeypatch.chdir(tmp_path / "ailleurs")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "cache-defaut"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache-defaut"))
+    monkeypatch.setenv("HOME", str(tmp_path / "ailleurs"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "ailleurs"))
+    code, _, erreur = lancer(capsys, tmp_path, "--racine", "")
+    assert (code, erreur) == (64, "consommation : usage invalide : racine vide (voir --help)\n")
+    code, _, erreur = lancer(capsys, tmp_path, "--cache", "")
+    assert (code, erreur) == (64, "consommation : usage invalide : cache vide (voir --help)\n")
+
+
 def test_aide_dit_les_options_et_leurs_defauts(tmp_path, capsys, monkeypatch):
     monkeypatch.setenv("COLUMNS", "200")
+    monkeypatch.setenv("PYTHON_COLORS", "0")
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
     code, lignes, _ = lancer(capsys, tmp_path, "--help", racine=False, cache=False)
     assert code == 0
     blocs = {}

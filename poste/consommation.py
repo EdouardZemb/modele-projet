@@ -182,7 +182,7 @@ def lire_fichier(chemin: Path, racine: Path) -> dict:
     fiche = {
         "projet": nom_du_projet(parts[0]),
         "role": "agent" if "subagents" in parts or agent is not None else "principal",
-        "workflow": "workflows" in parts,
+        "workflow": "subagents" in parts and "workflows" in parts[parts.index("subagents") + 1 :],
         "session": session,
         "agent": agent,
         "tours": [],
@@ -244,8 +244,9 @@ def lire_fichier(chemin: Path, racine: Path) -> dict:
 
 
 def _est_lie(chemin: str) -> bool:
-    """Un lien symbolique ou une jonction. Sous Windows, une jonction n'est pas un `islink` pour
-    Python 3.10 et 3.11 : `os.walk` la suivrait."""
+    """Un lien symbolique ou une jonction. Une jonction Windows n'est pas un `islink`, quelle que soit
+    la version de Python : `os.walk` la suivrait. `os.path.isjunction` ne vient qu'avec Python 3.12 ;
+    avant lui, le repli lit les attributs de reparse."""
     if os.path.islink(chemin):
         return True
     jonction = getattr(os.path, "isjunction", None)
