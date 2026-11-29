@@ -9,6 +9,76 @@ publication disent ce que reçoit un projet ; le présent est dans l'« État »
 entrée vient de l'« État », tel qu'il était écrit, et ses phrases au présent gardent la date de
 leur lot ; depuis la `v0.15.0`, les paragraphes s'écrivent directement ici, sous leur version.
 
+## [0.16.0] — 2026-11-29
+
+Lot 21 fait le 29/11/2026 : mesurer la consommation des sessions Claude Code du poste (#164), pour
+la `v0.16.0`. Il est le premier lot du design du 29/11/2026 sur la consommation de l'abonnement
+Claude, qui vit hors du dépôt avec sa mini-spec : mesurer avant de réduire (PR #165 et #166). Le
+plan est accepté par Edouard le 29/11, avec les défauts de ses huit questions. Rien ne change sous
+`template/` : les projets ne reçoivent rien.
+- **La mesure** (#165). `poste/consommation.py`, à côté de `poste/releve.py`, lit en lecture
+  seule les fichiers de session de Claude Code du poste (`~/.claude/projects`) et rend, sans
+  appeler aucun modèle, un rapport en texte, puis des alertes. Il ne lit que des compteurs, le nom
+  du modèle, le nom des outils, le premier mot d'une commande `Bash` ou `PowerShell`, les dates et,
+  pour un lancement d'agent, le type et le modèle demandés ; chaque nom passe par un filtre de
+  caractères dès la lecture, et ni la sortie ni le cache ne portent un texte de message. Il ne
+  prend que deux formes de chemin, la session principale et l'agent ; les autres `.jsonl` (les
+  journaux de workflow, les sorties d'outils) sont comptés et ignorés. Un message écrit sur
+  plusieurs lignes compte une fois, un appel d'outil aussi ; une ligne illisible ou de forme
+  inconnue est comptée et dite, jamais prise pour une valeur. La fenêtre (`--jours`, 14 par
+  défaut) porte sur la date du tour. Le rapport donne le poids, une approximation dite comme telle
+  (entrée + 5 × sortie + 1,25 × écriture du cache + 0,1 × lecture du cache, les coefficients en
+  option), par rôle, par projet et par modèle, les tours par taille de contexte, le premier tour
+  des agents, les lancements d'agents, les outils et les premiers mots, les sessions les plus
+  lourdes. Six alertes, chacune à son seuil en option : un agent parti de plus de 60 000 jetons, un
+  agent de plus de 80 tours, un tour à plus de 300 000 de contexte, un agent sur Opus, plus de 20
+  appels d'attente dans une session, une session principale de plus de 2 000 tours. Codes : 0
+  sans alerte, 1 avec, 64 pour une erreur d'usage. Le cache, hors de tout dépôt et refusé dans un
+  dépôt git, garde une fiche par fichier, reprise tant que sa taille et sa date ne changent pas.
+  `tests/test_consommation.py` l'éprouve sur des sessions écrites à la main, dont une session au
+  contenu marqué, absent de la sortie, de la sortie d'erreur et du cache. « Commandes » de
+  `CLAUDE.md` et le README disent la commande, tenus par deux tests de
+  `tests/test_depot_modele.py`. La commande sous Git Bash et sous PowerShell 5.1, sur une racine
+  factice, donne deux sorties égales octet pour octet, la ligne de la durée exceptée.
+- **Les corrections de la revue finale** (#166), en deux tours : une ligne fausse sous les
+  premiers mots, quand la fenêtre n'a ni `Bash` ni `PowerShell` ; l'aide de chaque option et son
+  défaut ; une ligne au `type` absent ou non texte, comptée de forme inconnue, et la version du
+  cache passée à 2 ; les dossiers liés, lien symbolique ou jonction, que l'inventaire ne suit
+  plus ; le drapeau des agents de workflow, lu sous `subagents` seulement ; le temporaire du cache
+  retiré sur toute exception ; `--racine` et `--cache` vides refusés ; six limites de plus dans la
+  docstring ; et 38 tests, chacun éprouvé par le mutant qu'il tue, dont ceux de la fenêtre des
+  outils, du premier tour, du dédoublonnage et de la médiane.
+- **Les écarts à la spec**, deux, accordés par Edouard le 29/11/2026 avec le plan et déclarés
+  dans #165 : les agents lancés par un workflow ne passent pas par l'outil `Agent`, leur modèle
+  demandé n'est pas lu, et le rapport les compte à part ; dans les alertes, une session est un
+  fichier, et les appels d'attente d'une session principale et de ses agents ne s'additionnent pas.
+- **La revue finale** a lu `c0d479e..4803003`, la tête de #165, en trois lentilles, chacune par un
+  relecteur neuf : la spec et le plan, le code et les tests, la confidentialité ; la session a fait
+  la recherche des chiffres, le relevé et les durées. Aucun constat critique. La lentille de la
+  spec : un important sous condition, des agents nés hors de l'outil `Agent` ou `Task` et d'un
+  workflow, levé par un compte sur le poste, qui n'en trouve aucun ; douze mineurs. Celle du code :
+  cinq importants, tous des mutants de valeurs de la spec qui survivaient, le code étant juste
+  (31 survivants sur 55 mutants éprouvés, dont un équivalent), et neuf mineurs. Celle de la
+  confidentialité : propre, deux tournures neutralisées, l'une au plan, l'autre au corps de #165.
+  Les corrections ont eu deux tours, chacun relu par un relecteur neuf : le premier a demandé un
+  cas de plus, le second rien. Les mineurs gardés tels quels le sont avec leur raison, dans #166.
+- **Les durées** : aucun job coupé ni avertissement de durée dans les quatre exécutions de `ci.yml`
+  du lot, une tentative chacune : aux têtes de #165 et de #166, et aux push de leurs fusions. Sous
+  Windows, le job `tests` a duré au plus 38 min 40 s (#166), sous le seuil de 45 min ; `mecanique`,
+  au plus 10 min 30 s, sous 15 min ; `menage-cible`, au plus 43 s ; `fausse-app`, au plus
+  4 min 01 s.
+- **Le relevé** de la revue finale, sur `4803003`, rend 0 à son second passage : 77 dépôts
+  examinés, 8 projets, 8 lus, 0 non relevé, 0 à lire ; le premier n'avait pas relevé les textes de
+  `pupitre`, sur une erreur 504 de GitHub.
+- **Le rapport de référence**, le premier, est fait sur le poste, à `44221a6`, puis refait à
+  `65de049`, après le passage du cache à sa version 2 ; il reste sur le poste, hors du modèle, et
+  les deux durées des passages, dans #165, sont les seuls chiffres mesurés sur le poste qu'une PR
+  cite.
+- **Le registre** gagne LE-128 à LE-131, toutes ouvertes, et **les pistes**, quatre : la lecture
+  des `.meta.json` des agents, le message copié dans deux fichiers, le poids d'un lot clos, et une
+  sortie en LF sous Windows.
+- **Les « À relire » de la clôture** : soumis à Edouard dans la PR de clôture, avant sa fusion.
+
 ## [0.15.0] — 2026-11-28
 
 Lot 20 fait le 28/11/2026 : le second temps de la documentation (#157), pour la `v0.15.0`. Il vient

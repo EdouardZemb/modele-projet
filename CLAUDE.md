@@ -8,10 +8,17 @@ garde-fous qu'il distribue : hooks git, garde de Claude, CI, règle de protectio
 ## État
 
 Version en service : `v0.15.0`, publiée le 28/11/2026, arrivée le même jour dans les huit
-projets, chacun par sa session. Aucun lot en cours : le lot 20, le second temps de la
-documentation (#157), est clos.
+projets, chacun par sa session. Aucun lot en cours : le lot 21, mesurer la consommation des
+sessions Claude Code du poste (#164), est clos, et la `v0.16.0` est à étiqueter, sur l'accord
+d'Edouard. Elle ne change rien sous `template/` : les projets ne reçoivent rien, et aucun message
+ne part vers eux.
 
-Les projets nés du modèle, d'après le relevé du 28/11/2026 :
+Le poste a deux outils à lui, dans `poste/` : le relevé des projets (`releve.py`) et la mesure de
+la consommation des sessions Claude Code du poste (`consommation.py`), qui lit les sessions en
+lecture seule et rend un rapport et des alertes (voir « Commandes ») ; ses rapports restent sur le
+poste, hors du modèle.
+
+Les projets nés du modèle, d'après le relevé du 29/11/2026 :
 
 | Projet | Version | Cible | Nature |
 |---|---|---|---|
@@ -32,6 +39,10 @@ L'« État » se réécrit au présent, en 40 lignes non vides au plus, que le d
 tient.
 
 Prochain, au choix d'Edouard :
+- les trois lots suivants du design du 29/11/2026 sur la consommation, hors du dépôt, chacun
+  mesuré par `poste/consommation.py` avant et après : le ticket d'entrée (l'essentiel de la
+  méthode, la porte du budget, la dissection du socle), les agents (les types, le garde, la règle
+  du brief), le déterministe (`attendre_ci.py`, puis la boucle du registre) ;
 - le lot 3 (la cible `statique`) ;
 - le lot 5 (`partition` aligné en cible `aucune`) ;
 - le lot 7 (`creche-planner` aligné en cible `aucune`) ;
