@@ -38,14 +38,19 @@ parmi les fichiers illisibles ; un poste qui déplace la configuration de Claude
 
 from __future__ import annotations
 
+import argparse
 import bisect
 import json
 import math
 import os
 import re
+import sys
 import tempfile
+import time
 from collections.abc import Mapping
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 EXIT_RIEN = 0
 EXIT_ALERTE = 1
@@ -53,6 +58,7 @@ EXIT_USAGE = 64
 PREFIXE = "consommation : "
 PREFIXE_CACHE = "cache : "
 VERSION_CACHE = 1
+EPOQUE = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 ILLISIBLE = "(illisible)"
 AUTRE = "(autre)"
@@ -224,9 +230,7 @@ def lire_fichier(chemin: Path, racine: Path) -> dict:
     return fiche
 
 
-def inventaire(
-    racine: Path, depuis_ns: int
-) -> tuple[list[tuple[Path, int, int]], int, int, int]:
+def inventaire(racine: Path, depuis_ns: int) -> tuple[list[tuple[Path, int, int]], int, int, int]:
     """Les fichiers de session de la fenêtre, `(chemin, taille, mtime_ns)`, puis le nombre de
     fichiers hors de la fenêtre, d'autres `.jsonl` ignorés, de fichiers ou dossiers illisibles.
     Seules deux formes de chemin, relatives à la racine, sont des sessions : `<projet>/<s>.jsonl`, et
@@ -508,7 +512,11 @@ class _Cumul:
 
 def _lignes_du_role(cumul: _Cumul, total: float, agent: bool) -> list[str]:
     if not cumul.tours:
-        return ["agent : aucun dans la fenêtre" if agent else "session principale : aucune dans la fenêtre"]
+        return [
+            "agent : aucun dans la fenêtre"
+            if agent
+            else "session principale : aucune dans la fenêtre"
+        ]
     debut = f"{pourcent(cumul.poids, total)} % du poids, {cumul.tours} tours, {cumul.fichiers}"
     if agent:
         _, mediane, _ = rangs(cumul.tours_par_fichier)
@@ -663,3 +671,235 @@ def rapport(
     ]:
         lignes.append(f"{nombre(p)} | {projet} | {genre} | {n} tours | {jour} | {ident}")
     return lignes
+
+
+# --- Les alertes ---
+
+
+class Seuils(NamedTuple):
+    """Les seuils des alertes, chacun franchi au sens strict ; `modele` est un texte cherché, sans
+    égard à la casse, dans le modèle d'un tour d'agent."""
+
+    premier_tour: int = 60000
+    tours_agent: int = 80
+    contexte: int = 300000
+    attentes: int = 20
+    tours_principal: int = 2000
+    modele: str = "opus"
+
+
+def alertes(fiches: list[dict], depuis: str, seuils: Seuils) -> tuple[list[str], int]:
+    """Les lignes de la section `## Alertes` et le nombre d'alertes. Une alerte porte sur un fichier,
+    session principale seule ou agent seul, et sur ses seuls éléments de la fenêtre ; le premier tour
+    d'un agent est celui du fichier, et ne compte que s'il est dans la fenêtre. Les sortes se suivent
+    dans l'ordre des libellés, puis par valeur décroissante, projet et identifiant."""
+    libelles = [
+        f"agent parti de plus de {nombre(seuils.premier_tour)} jetons",
+        f"agent de plus de {nombre(seuils.tours_agent)} tours",
+        f"session à un tour de plus de {nombre(seuils.contexte)} jetons de contexte",
+        f"agent sur un modèle « {seuils.modele} »",
+        f"session de plus de {nombre(seuils.attentes)} appels d'attente",
+        f"session principale de plus de {nombre(seuils.tours_principal)} tours",
+    ]
+    trouvees: list[list[tuple[int, str, str, str]]] = [[] for _ in libelles]
+
+    def noter(qui: tuple[str, str], sorte: int, valeur: int, texte: str) -> None:
+        projet, ident = qui
+        trouvees[sorte].append((-valeur, projet, ident, f"alerte : {projet} {ident} : {texte}"))
+
+    for fiche in fiches:
+        dans = [t for t in fiche["tours"] if t[0][:19] >= depuis]
+        agent = fiche["role"] == "agent"
+        qui = (fiche["projet"], identifiant(fiche))
+
+        if agent and fiche["tours"] and fiche["tours"][0][0][:19] >= depuis:
+            depart = contexte(fiche["tours"][0])
+            if depart > seuils.premier_tour:
+                noter(
+                    qui,
+                    0,
+                    depart,
+                    f"agent parti de {nombre(depart)} jetons (seuil {nombre(seuils.premier_tour)})",
+                )
+        if agent and len(dans) > seuils.tours_agent:
+            noter(
+                qui,
+                1,
+                len(dans),
+                f"agent de {nombre(len(dans))} tours (seuil {nombre(seuils.tours_agent)})",
+            )
+        gros = [contexte(t) for t in dans if contexte(t) > seuils.contexte]
+        if gros:
+            noter(
+                qui,
+                2,
+                max(gros),
+                f"{nombre(len(gros))} tours au-delà de {nombre(seuils.contexte)} jetons de contexte,"
+                f" le plus gros à {nombre(max(gros))}",
+            )
+        if agent:
+            modeles: dict[str, int] = {}
+            for t in dans:
+                if seuils.modele.lower() in t[1].lower():
+                    modeles[t[1]] = modeles.get(t[1], 0) + 1
+            if modeles:
+                nom, n = _classement(modeles, 1)[0]
+                noter(qui, 3, n, f"agent sur {nom} ({nombre(n)} tours)")
+        attentes = sum(est_attente(o) for o in fiche["outils"] if o[0][:19] >= depuis)
+        if attentes > seuils.attentes:
+            noter(
+                qui,
+                4,
+                attentes,
+                f"{nombre(attentes)} appels d'attente (seuil {nombre(seuils.attentes)})",
+            )
+        if not agent and len(dans) > seuils.tours_principal:
+            noter(
+                qui,
+                5,
+                len(dans),
+                f"session principale de {nombre(len(dans))} tours"
+                f" (seuil {nombre(seuils.tours_principal)})",
+            )
+    lignes = ["## Alertes"]
+    lignes += [f"{libelle} : {len(t)}" for libelle, t in zip(libelles, trouvees) if t]
+    total = sum(len(t) for t in trouvees)
+    for sorte in trouvees:
+        lignes += [texte for _, _, _, texte in sorted(sorte)]
+    lignes.append(f"{total} alertes" if total else "aucune alerte")
+    return lignes, total
+
+
+# --- La ligne de commande ---
+
+
+class _Analyseur(argparse.ArgumentParser):
+    def error(self, message: str):  # le message reçu pourrait citer l'entrée : on ne l'affiche pas
+        self.exit(EXIT_USAGE, f"{PREFIXE}usage invalide (voir --help)\n")
+
+
+def _entier_de(bas: int, haut: int | None = None):
+    def convertir(texte: str) -> int:
+        n = int(texte)
+        if n < bas or (haut is not None and n > haut):
+            raise ValueError("hors des bornes")
+        return n
+
+    return convertir
+
+
+def _coefficient_valide(texte: str) -> float:
+    c = float(texte)
+    if not math.isfinite(c) or c < 0:
+        raise ValueError("coefficient")
+    return c
+
+
+def _modele_valide(texte: str) -> str:
+    if RE_NOM.fullmatch(texte) is None:
+        raise ValueError("modèle")
+    return texte
+
+
+def _analyseur() -> argparse.ArgumentParser:
+    d = Seuils._field_defaults
+    p = _Analyseur(
+        prog="consommation.py",
+        allow_abbrev=False,
+        description=(
+            "La consommation des sessions de Claude Code : un rapport en texte, puis des alertes."
+        ),
+    )
+    p.add_argument("--jours", type=_entier_de(1, 3650), default=14, help="la fenêtre, de 1 à 3650")
+    p.add_argument("--racine", help="la racine des sessions (défaut : ~/.claude/projects)")
+    p.add_argument("--cache", help="le fichier du cache")
+    p.add_argument("--sans-cache", action="store_true", help="ni lire ni écrire le cache")
+    p.add_argument("--lourdes", type=_entier_de(1, 100), default=12, help="de 1 à 100")
+    for nom, c in zip(("entree", "sortie", "ecriture", "lecture"), COEFFICIENTS):
+        p.add_argument(f"--poids-{nom}", type=_coefficient_valide, default=c)
+    for nom in ("premier-tour", "tours-agent", "contexte", "attentes", "tours-principal"):
+        p.add_argument(f"--seuil-{nom}", type=_entier_de(0), default=d[nom.replace("-", "_")])
+    p.add_argument("--modele-agent", type=_modele_valide, default=d["modele"])
+    return p
+
+
+def _usage(raison: str) -> int:
+    print(f"{PREFIXE}usage invalide : {raison} (voir --help)", file=sys.stderr)
+    return EXIT_USAGE
+
+
+def main(argv: list[str] | None = None, maintenant: datetime | None = None) -> int:
+    for flux in (sys.stdout, sys.stderr):
+        try:
+            flux.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+        except (AttributeError, ValueError):
+            pass
+    debut = time.perf_counter()
+    try:
+        args = _analyseur().parse_args(argv)
+    except SystemExit as sortie:
+        return EXIT_RIEN if sortie.code in (0, None) else EXIT_USAGE
+    absente = False
+    if args.racine is not None:
+        racine = Path(args.racine)
+        if not racine.is_dir():
+            return _usage("racine : un dossier attendu")
+    else:
+        racine = Path.home() / ".claude" / "projects"
+        absente = not racine.is_dir()
+    chemin = None
+    if not args.sans_cache:
+        chemin = Path(args.cache) if args.cache else chemin_du_cache(os.environ, os.name == "nt")
+        if dans_un_depot(chemin):
+            return _usage("cache dans un dépôt git")
+    if maintenant is None:
+        maintenant = datetime.now(timezone.utc)
+    depuis_dt = maintenant - timedelta(days=args.jours)
+    depuis = depuis_dt.strftime("%Y-%m-%dT%H:%M:%S")
+    depuis_ns = (depuis_dt - EPOQUE) // timedelta(microseconds=1) * 1000
+    cache: dict[str, dict] = {}
+    notes: list[str] = []
+    if chemin is not None and not absente:
+        cache, note = charger_cache(chemin, racine)
+        if note:
+            notes.append(note)
+    if absente:
+        fiches: list[dict] = []
+        neuf: dict[str, dict] = {}
+        comptes = dict.fromkeys(("ouverts", "caches", "hors", "autres", "erreurs"), 0)
+    else:
+        fiches, neuf, comptes = collecter(racine, depuis_ns, cache)
+    if chemin is not None and not absente and not ecrire_cache(chemin, racine, neuf):
+        notes.append(PREFIXE_CACHE + "non écrit")
+    seuils = Seuils(
+        premier_tour=args.seuil_premier_tour,
+        tours_agent=args.seuil_tours_agent,
+        contexte=args.seuil_contexte,
+        attentes=args.seuil_attentes,
+        tours_principal=args.seuil_tours_principal,
+        modele=args.modele_agent,
+    )
+    coefficients = (args.poids_entree, args.poids_sortie, args.poids_ecriture, args.poids_lecture)
+    lignes_d_alerte, n_alertes = alertes(fiches, depuis, seuils)
+    lecture = (
+        f"lecture : {comptes['ouverts']} fichiers ouverts, {comptes['caches']} pris au cache,"
+        f" {comptes['hors']} hors de la fenêtre, {comptes['autres']} autres .jsonl ignorés ;"
+        f" {sum(f['illisibles'] for f in fiches)} lignes illisibles,"
+        f" {sum(f['inconnues'] for f in fiches)} de forme inconnue,"
+        f" {sum(f['synthetiques'] for f in fiches)} messages synthétiques écartés ;"
+        f" {comptes['erreurs']} fichiers ou dossiers illisibles"
+    )
+    sortie = [
+        f"{PREFIXE}{args.jours} jours, tours depuis le {depuis_dt.strftime('%Y-%m-%d %H:%M')} UTC",
+        lecture,
+        *rapport(fiches, depuis, coefficients, args.lourdes),
+        *lignes_d_alerte,
+        *notes,
+        f"durée : {time.perf_counter() - debut:.1f} s".replace(".", ","),
+    ]
+    print("\n".join(sortie))
+    return EXIT_ALERTE if n_alertes else EXIT_RIEN
+
+
+if __name__ == "__main__":
+    sys.exit(main())

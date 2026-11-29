@@ -6,6 +6,7 @@ réelle.
 import json
 import os
 import re
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -984,3 +985,473 @@ def test_aucun_tour_dans_la_fenetre(tmp_path):
     avant = {"p/s1.jsonl": [tour("m1", entree=5, quand=VEILLE)]}
     assert rapport_de(tmp_path, avant) == ["aucun tour dans la fenêtre"]
     assert consommation.rapport([], DEPUIS, COEFFICIENTS, 12) == ["aucun tour dans la fenêtre"]
+
+
+# --- Les alertes (P11) ---
+
+SEUILS = consommation.Seuils()
+AUCUNE = (["## Alertes", "aucune alerte"], 0)
+AGENT = "p/s1/subagents/agent-a1.jsonl"
+
+
+def alertes_de(tmp_path, fichiers, seuils=SEUILS):
+    return consommation.alertes(fiches_de(tmp_path, fichiers), DEPUIS, seuils)
+
+
+def petits_tours(n, **reste):
+    return [tour(f"m{i}", entree=1, **reste) for i in range(n)]
+
+
+def attentes(de_chaque, en_plus=()):
+    """Un tour dont les blocs font `de_chaque` appels de chacune des quatre sortes d'attente, puis
+    les commandes `Bash` de `en_plus`."""
+    sortes = [
+        ("Monitor", {}),
+        ("Bash", {"command": "sleep 1"}),
+        ("Bash", {"command": "timeout 3 x"}),
+        ("PowerShell", {"command": "until x; do"}),
+    ]
+    blocs = [
+        outil(f"t{i}-{j}", nom, entree)
+        for i, (nom, entree) in enumerate(sortes)
+        for j in range(de_chaque)
+    ]
+    blocs += [outil(f"e{k}", "Bash", {"command": c}) for k, c in enumerate(en_plus)]
+    return [tour("m1", blocs=blocs)]
+
+
+def test_alerte_premier_tour(tmp_path):
+    assert alertes_de(tmp_path, {AGENT: [tour("m1", entree=60000)]}) == AUCUNE
+    lignes, n = alertes_de(tmp_path, {AGENT: [tour("m1", entree=40000, ecriture=20001)]})
+    assert n == 1
+    assert lignes == [
+        "## Alertes",
+        "agent parti de plus de 60 000 jetons : 1",
+        "alerte : p s1/a1 : agent parti de 60 001 jetons (seuil 60 000)",
+        "1 alertes",
+    ]
+
+
+def test_alerte_tours_agent(tmp_path):
+    assert alertes_de(tmp_path, {AGENT: petits_tours(80)}) == AUCUNE
+    lignes, n = alertes_de(tmp_path, {AGENT: petits_tours(81)})
+    assert n == 1
+    assert lignes[1:3] == [
+        "agent de plus de 80 tours : 1",
+        "alerte : p s1/a1 : agent de 81 tours (seuil 80)",
+    ]
+
+
+def test_alerte_contexte(tmp_path):
+    assert alertes_de(tmp_path, {"p/s1.jsonl": [tour("m1", entree=300000)]}) == AUCUNE
+    fichiers = {
+        "p/s1.jsonl": [
+            tour("m1", entree=300000),
+            tour("m2", entree=100000, ecriture=100000, lecture=100001),
+            tour("m3", lecture=400000),
+        ]
+    }
+    lignes, n = alertes_de(tmp_path, fichiers)
+    assert n == 1
+    assert lignes[1:3] == [
+        "session à un tour de plus de 300 000 jetons de contexte : 1",
+        "alerte : p s1 : 2 tours au-delà de 300 000 jetons de contexte, le plus gros à 400 000",
+    ]
+    # un agent aussi
+    lignes, _ = alertes_de(tmp_path / "x", {AGENT: [tour("m1", entree=300001)]})
+    assert any(ligne.startswith("alerte : p s1/a1 : 1 tours au-delà") for ligne in lignes)
+    # un identifiant qui n'est pas sûr s'affiche `?`
+    lignes, _ = alertes_de(tmp_path / "y", {"p/sé1.jsonl": [tour("m1", entree=300001)]})
+    assert (
+        "alerte : p ? : 1 tours au-delà de 300 000 jetons de contexte, le plus gros à 300 001"
+    ) in lignes
+
+
+def test_alerte_agent_sur_opus(tmp_path):
+    fichiers = {
+        AGENT: [
+            tour("m1", modele="claude-opus-5-5"),
+            tour("m2", modele="claude-sonnet-5-5"),
+            tour("m3", modele="claude-opus-5-5"),
+            tour("m4", modele="claude-opus-5-5"),
+        ]
+    }
+    lignes, n = alertes_de(tmp_path, fichiers)
+    assert n == 1
+    assert lignes[1:3] == [
+        "agent sur un modèle « opus » : 1",
+        "alerte : p s1/a1 : agent sur claude-opus-5-5 (3 tours)",
+    ]
+    principale = {"p/s1.jsonl": [tour("m1", modele="claude-opus-5-5")]}
+    assert alertes_de(tmp_path / "x", principale) == AUCUNE
+    lignes, _ = alertes_de(tmp_path, fichiers, SEUILS._replace(modele="sonnet"))
+    assert lignes[1:3] == [
+        "agent sur un modèle « sonnet » : 1",
+        "alerte : p s1/a1 : agent sur claude-sonnet-5-5 (1 tours)",
+    ]
+    majuscules = {AGENT: [tour("m1", modele="CLAUDE-OPUS-X")]}
+    lignes, _ = alertes_de(tmp_path / "y", majuscules)
+    assert "alerte : p s1/a1 : agent sur CLAUDE-OPUS-X (1 tours)" in lignes
+
+
+def test_alerte_attentes(tmp_path):
+    # vingt appels d'attente, et trois commandes qui n'en sont pas : rien
+    neutres = ("Start-Sleep 1", "sleepy", "sleepy 2")
+    assert alertes_de(tmp_path, {"p/s1.jsonl": attentes(5, neutres)}) == AUCUNE
+    lignes, n = alertes_de(tmp_path, {"p/s1.jsonl": attentes(5, ("sleep 9", *neutres))})
+    assert n == 1
+    assert lignes[1:3] == [
+        "session de plus de 20 appels d'attente : 1",
+        "alerte : p s1 : 21 appels d'attente (seuil 20)",
+    ]
+    # un agent aussi
+    assert alertes_de(tmp_path / "x", {AGENT: attentes(6)})[1] == 1
+
+
+def test_alerte_tours_principal(tmp_path):
+    assert alertes_de(tmp_path, {"p/s1.jsonl": petits_tours(2000)}) == AUCUNE
+    lignes, n = alertes_de(tmp_path, {"p/s1.jsonl": petits_tours(2001)})
+    assert n == 1
+    assert lignes[1:3] == [
+        "session principale de plus de 2 000 tours : 1",
+        "alerte : p s1 : session principale de 2 001 tours (seuil 2 000)",
+    ]
+    # un agent de 2 001 tours n'est pas une session principale
+    lignes, _ = alertes_de(tmp_path / "x", {AGENT: petits_tours(2001)})
+    assert not any("session principale" in ligne for ligne in lignes)
+
+
+def test_agent_a_cheval_sur_la_fenetre_alerte(tmp_path):
+    # le premier tour du fichier précède la fenêtre : l'alerte du premier tour ne le prend pas, ni
+    # le tour suivant, qui est dans la fenêtre
+    fichiers = {AGENT: [tour("m1", entree=90000, quand=VEILLE), tour("m2", entree=90000)]}
+    assert alertes_de(tmp_path, fichiers) == AUCUNE
+
+
+def test_alertes_hors_fenetre(tmp_path):
+    fichiers = {
+        "p/s1.jsonl": [tour("m1", entree=400000, quand=VEILLE)],
+        AGENT: [tour(f"m{i}", entree=90000, quand=VEILLE) for i in range(100)],
+    }
+    assert alertes_de(tmp_path, fichiers) == AUCUNE
+
+
+def test_ordre_des_alertes(tmp_path):
+    fichiers = {
+        "p/s1.jsonl": [tour("m1", entree=400000)],
+        "q/s2.jsonl": [tour("m1", entree=500000)],
+        "p/s1/subagents/agent-a1.jsonl": [tour("m1", entree=70000)],
+        "p/s1/subagents/agent-a2.jsonl": [tour("m1", entree=90000)],
+        "p/s1/subagents/agent-a3.jsonl": petits_tours(81),
+    }
+    lignes, n = alertes_de(tmp_path, fichiers)
+    assert n == 5
+    assert lignes == [
+        "## Alertes",
+        "agent parti de plus de 60 000 jetons : 2",
+        "agent de plus de 80 tours : 1",
+        "session à un tour de plus de 300 000 jetons de contexte : 2",
+        "alerte : p s1/a2 : agent parti de 90 000 jetons (seuil 60 000)",
+        "alerte : p s1/a1 : agent parti de 70 000 jetons (seuil 60 000)",
+        "alerte : p s1/a3 : agent de 81 tours (seuil 80)",
+        "alerte : q s2 : 1 tours au-delà de 300 000 jetons de contexte, le plus gros à 500 000",
+        "alerte : p s1 : 1 tours au-delà de 300 000 jetons de contexte, le plus gros à 400 000",
+        "5 alertes",
+    ]
+
+
+# --- La ligne de commande (P13) ---
+
+
+def poser(racine, fichiers):
+    """Écrit les fichiers, tous datés de `MAINTENANT`."""
+    for relatif, lignes in fichiers.items():
+        date(ecrire(racine, relatif, lignes), MAINTENANT_NS)
+    return racine
+
+
+def lancer(capsys, tmp_path, *options, racine=True, cache=True):
+    """`main` sur `tmp_path/racine`, le cache dans `tmp_path` : le code, la sortie en lignes, la
+    sortie d'erreur."""
+    argv = []
+    if racine:
+        argv += ["--racine", str(tmp_path / "racine")]
+    if cache:
+        argv += ["--cache", str(tmp_path / "cache.json")]
+    code = consommation.main([*argv, *options], maintenant=MAINTENANT)
+    sortie = capsys.readouterr()
+    return code, sortie.out.splitlines(), sortie.err
+
+
+def test_defauts_de_la_ligne_de_commande(tmp_path, capsys):
+    poser(
+        tmp_path / "racine",
+        {
+            "p/s1/subagents/agent-a1.jsonl": [tour("m1", entree=60001)],
+            "p/s2/subagents/agent-a2.jsonl": petits_tours(81),
+            "p/s3.jsonl": [tour("m1", entree=300001)],
+            "p/s4/subagents/agent-a4.jsonl": [tour("m1", modele="claude-opus-5-5", entree=1)],
+            "p/s5.jsonl": [
+                tour(
+                    "m1",
+                    blocs=[outil(f"t{i}", "Bash", {"command": "sleep 1"}) for i in range(21)],
+                )
+            ],
+            "p/s6.jsonl": petits_tours(2001),
+        },
+    )
+    code, lignes, _ = lancer(capsys, tmp_path)
+    assert code == 1
+    assert (
+        "poids (une approximation : ni la formule du quota, ni le prix des modèles)"
+        " = 1 × entrée + 5 × sortie + 1,25 × écriture du cache + 0,1 × lecture du cache"
+    ) in lignes
+    assert "## Les 12 plus lourdes" in lignes
+    for attendu in (
+        "agent parti de plus de 60 000 jetons : 1",
+        "agent de plus de 80 tours : 1",
+        "session à un tour de plus de 300 000 jetons de contexte : 1",
+        "agent sur un modèle « opus » : 1",
+        "session de plus de 20 appels d'attente : 1",
+        "session principale de plus de 2 000 tours : 1",
+        "6 alertes",
+    ):
+        assert attendu in lignes
+
+
+USAGES_REFUSES = [
+    ["--jours", "0"],
+    ["--jours", "3651"],
+    ["--jours", "x"],
+    ["--jour", "3"],
+    ["--poids-sortie", "-1"],
+    ["--poids-sortie", "nan"],
+    ["--poids-sortie", "inf"],
+    ["--seuil-attentes", "-1"],
+    ["--lourdes", "0"],
+    ["--lourdes", "101"],
+    ["--modele-agent", ""],
+    ["--modele-agent", "a b"],
+    ["--inconnue"],
+    ["--racine", "ABSENT"],
+    ["--racine", "FICHIER"],
+]
+
+
+def test_codes_de_sortie(tmp_path, capsys):
+    poser(tmp_path / "racine", {"p/s1.jsonl": [tour("m1", entree=5)]})
+    assert lancer(capsys, tmp_path)[0] == 0
+    poser(tmp_path / "racine", {"p/s1.jsonl": [tour("m1", entree=300001)]})
+    assert lancer(capsys, tmp_path)[0] == 1
+    (tmp_path / "fichier").write_text("x", encoding="utf-8")
+    remplace = {"ABSENT": str(tmp_path / "absent"), "FICHIER": str(tmp_path / "fichier")}
+    for options in USAGES_REFUSES:
+        code, lignes, erreur = lancer(capsys, tmp_path, *[remplace.get(o, o) for o in options])
+        assert code == 64, options
+        assert lignes == [], options
+        assert erreur.startswith("consommation : usage invalide"), options
+        assert erreur.endswith("(voir --help)\n"), options
+    # aucune sortie d'erreur ne cite l'entrée fautive
+    for options in (
+        ["--jours", MARQUEUR],
+        ["--racine", str(tmp_path / MARQUEUR)],
+        ["--racine", str(tmp_path / "fichier" / MARQUEUR)],
+        ["--seuil-contexte", MARQUEUR],
+        [MARQUEUR],
+    ):
+        code, _, erreur = lancer(capsys, tmp_path, *options)
+        assert code == 64
+        assert "Zorglub" not in erreur
+    code, lignes, _ = lancer(capsys, tmp_path, "--help")
+    assert code == 0
+    assert lignes
+
+
+def test_cache_dans_un_depot_refuse(tmp_path, capsys, monkeypatch):
+    (tmp_path / "depot" / ".git").mkdir(parents=True)
+    (tmp_path / "racine").mkdir()
+    refus = "consommation : usage invalide : cache dans un dépôt git (voir --help)\n"
+    chemin = str(tmp_path / "depot" / "sous" / "c.json")
+    assert lancer(capsys, tmp_path, "--cache", chemin, cache=False) == (64, [], refus)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "depot" / "x"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "depot" / "x"))
+    assert lancer(capsys, tmp_path, cache=False) == (64, [], refus)
+    # sans cache, le chemin n'est pas jugé
+    assert lancer(capsys, tmp_path, "--sans-cache", cache=False)[0] == 0
+
+
+def test_cache_non_ecrit_par_main(tmp_path, capsys):
+    poser(tmp_path / "racine", {"p/s1.jsonl": [tour("m1", entree=300001)]})
+    (tmp_path / "fichier").write_text("x", encoding="utf-8")
+    code, lignes, _ = lancer(
+        capsys, tmp_path, "--cache", str(tmp_path / "fichier" / "c.json"), cache=False
+    )
+    assert lignes[-2] == "cache : non écrit"
+    assert lignes[-1].startswith("durée : ")
+    assert code == 1
+    assert lancer(capsys, tmp_path, "--sans-cache")[0] == code
+
+
+def test_cache_par_defaut(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "cache"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    racine_de_quatre(tmp_path / "racine")
+    premier = lancer(capsys, tmp_path, cache=False)[1]
+    assert premier[1].startswith("lecture : 4 fichiers ouverts, 0 pris au cache,")
+    second = lancer(capsys, tmp_path, cache=False)[1]
+    assert second[1].startswith("lecture : 0 fichiers ouverts, 4 pris au cache,")
+    assert consommation.chemin_du_cache(os.environ, os.name == "nt").is_file()
+
+
+def test_racine_par_defaut_absente(tmp_path, capsys, monkeypatch):
+    (tmp_path / "maison").mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path / "maison"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "maison"))
+    code, lignes, erreur = lancer(capsys, tmp_path, racine=False)
+    assert (code, erreur) == (0, "")
+    assert lignes[1] == (
+        "lecture : 0 fichiers ouverts, 0 pris au cache, 0 hors de la fenêtre, 0 autres .jsonl"
+        " ignorés ; 0 lignes illisibles, 0 de forme inconnue, 0 messages synthétiques écartés ;"
+        " 0 fichiers ou dossiers illisibles"
+    )
+    assert "aucun tour dans la fenêtre" in lignes
+
+
+def test_sans_cache(tmp_path, capsys):
+    racine_de_quatre(tmp_path / "racine")
+    for _ in range(2):
+        _, lignes, _ = lancer(capsys, tmp_path, "--sans-cache")
+        assert lignes[1].startswith("lecture : 4 fichiers ouverts, 0 pris au cache,")
+    assert not (tmp_path / "cache.json").exists()
+
+
+def test_main_deux_passages(tmp_path, capsys):
+    racine_de_quatre(tmp_path / "racine")
+    lancer(capsys, tmp_path)
+    _, lignes, _ = lancer(capsys, tmp_path)
+    assert lignes[1].startswith("lecture : 0 fichiers ouverts, 4 pris au cache,")
+
+
+def test_main_sans_tour(tmp_path, capsys):
+    (tmp_path / "racine").mkdir()
+    code, lignes, _ = lancer(capsys, tmp_path)
+    assert code == 0
+    assert lignes[2:5] == ["aucun tour dans la fenêtre", "## Alertes", "aucune alerte"]
+
+
+def test_entete(tmp_path, capsys):
+    racine_de_quatre(tmp_path / "racine")
+    _, lignes, _ = lancer(capsys, tmp_path)
+    assert lignes[0] == "consommation : 14 jours, tours depuis le 2026-11-15 12:00 UTC"
+    assert lignes[1].startswith("lecture : ")
+    assert lignes[-1].startswith("durée : ")
+    assert lignes[-1].endswith(" s")
+    _, lignes, _ = lancer(capsys, tmp_path, "--jours", "1")
+    assert lignes[0] == "consommation : 1 jours, tours depuis le 2026-11-28 12:00 UTC"
+
+
+def test_sortie_ne_cite_aucun_contenu(tmp_path, capsys):
+    agent = outil(
+        "a1", "Agent", {"subagent_type": "Explore", "prompt": MARQUEUR, "description": MARQUEUR}
+    )
+    poser(
+        tmp_path / "racine",
+        {
+            "p/s1.jsonl": [
+                tour("m1", blocs=[agent, outil("t1", "Bash", {"command": "git " + MARQUEUR})]),
+                {"type": "user", "message": {"content": MARQUEUR}},
+            ],
+            "p/s1/subagents/agent-a1.jsonl": [tour("m2", sidechain=True)],
+        },
+    )
+    ecrire(
+        tmp_path / "racine",
+        "p/s1/subagents/agent-a1.meta.json",
+        [{"description": MARQUEUR, "branch": MARQUEUR}],
+    )
+    code, lignes, erreur = lancer(capsys, tmp_path)
+    assert code == 0
+    assert lignes[1].startswith("lecture : 2 fichiers ouverts")
+    assert MARQUEUR not in "\n".join(lignes) + erreur
+    assert MARQUEUR not in (tmp_path / "cache.json").read_text(encoding="utf-8")
+
+
+def test_sortie_en_utf8(tmp_path):
+    # le tour est daté de l'heure réelle : le script lancé ainsi lit l'horloge
+    maintenant = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    ecrire(tmp_path / "racine", "C--projet-é-ŝ/s1.jsonl", [tour("m1", entree=5, quand=maintenant)])
+    r = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(RACINE / "poste" / "consommation.py"),
+            "--racine",
+            str(tmp_path / "racine"),
+            "--sans-cache",
+        ],
+        capture_output=True,
+        env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+        check=False,
+    )
+    assert r.returncode in (0, 1), r.stderr
+    sortie = r.stdout.decode("utf-8")
+    assert "ŝ" in sortie
+    assert "fenêtre" in sortie
+
+
+def test_coefficients_en_option(tmp_path, capsys):
+    poser(tmp_path / "racine", {"p/s1.jsonl": [tour("m1", entree=1000, sortie=100, lecture=10000)]})
+    _, lignes, _ = lancer(capsys, tmp_path, "--poids-sortie", "1", "--poids-lecture", "0")
+    assert (
+        "poids (une approximation : ni la formule du quota, ni le prix des modèles)"
+        " = 1 × entrée + 1 × sortie + 1,25 × écriture du cache + 0 × lecture du cache"
+    ) in lignes
+    assert (
+        "composition : entrée 91 %, sortie 9 %, écriture du cache 0 %, lecture du cache 0 % ;"
+        " poids total 1 100"
+    ) in lignes
+
+
+# l'option, sa valeur juste sous celle du fichier, les fichiers, l'alerte qui naît
+OPTIONS_DE_SEUIL = {
+    "--seuil-premier-tour": (
+        "59999",
+        lambda: {AGENT: [tour("m1", entree=60000)]},
+        "alerte : p s1/a1 : agent parti de 60 000 jetons (seuil 59 999)",
+    ),
+    "--seuil-tours-agent": (
+        "79",
+        lambda: {AGENT: petits_tours(80)},
+        "alerte : p s1/a1 : agent de 80 tours (seuil 79)",
+    ),
+    "--seuil-contexte": (
+        "299999",
+        lambda: {"p/s1.jsonl": [tour("m1", entree=300000)]},
+        "alerte : p s1 : 1 tours au-delà de 299 999 jetons de contexte, le plus gros à 300 000",
+    ),
+    "--seuil-attentes": (
+        "19",
+        lambda: {"p/s1.jsonl": attentes(5)},
+        "alerte : p s1 : 20 appels d'attente (seuil 19)",
+    ),
+    "--seuil-tours-principal": (
+        "1999",
+        lambda: {"p/s1.jsonl": petits_tours(2000)},
+        "alerte : p s1 : session principale de 2 000 tours (seuil 1 999)",
+    ),
+    "--modele-agent": (
+        "sonnet",
+        lambda: {AGENT: [tour("m1", modele="claude-sonnet-5-5")]},
+        "alerte : p s1/a1 : agent sur claude-sonnet-5-5 (1 tours)",
+    ),
+}
+
+
+@pytest.mark.parametrize("option", list(OPTIONS_DE_SEUIL))
+def test_seuils_en_option(tmp_path, capsys, option):
+    valeur, fichiers, attendue = OPTIONS_DE_SEUIL[option]
+    poser(tmp_path / "racine", fichiers())
+    assert lancer(capsys, tmp_path, "--sans-cache")[0] == 0
+    code, lignes, _ = lancer(capsys, tmp_path, "--sans-cache", option, valeur)
+    assert code == 1
+    assert attendue in lignes
