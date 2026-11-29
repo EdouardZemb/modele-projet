@@ -18,6 +18,16 @@ L'état du modèle est dans [CLAUDE.md](CLAUDE.md#état), les versions dans [les
 
 Les commandes de ce dépôt, ses tests compris, sont dans [CLAUDE.md](CLAUDE.md#commandes).
 
+### Mesurer la consommation des sessions
+
+Un outil du poste lit en lecture seule les sessions de Claude Code, sans appeler aucun modèle, et en tire un rapport de la consommation, puis des alertes à seuils réglables :
+
+```sh
+python -B poste/consommation.py
+```
+
+Ses options sont dans [CLAUDE.md](CLAUDE.md#commandes).
+
 ### Créer un projet
 
 Avec le script du poste, `poste/Nouveau-Projet.ps1`, qu'Edouard seul lance pour de vrai :

@@ -1213,6 +1213,41 @@ def test_claude_md_dit_la_commande_du_releve():
     assert (RACINE / "poste/releve.py").is_file()
 
 
+def test_claude_md_dit_la_commande_de_la_consommation():
+    """La consommation des sessions de Claude Code se mesure sur le poste, par la session :
+    « Commandes » donne la commande, ce qu'elle lit et n'affiche jamais, ses codes, son cache, et
+    dit que ses rapports ne vont pas dans ce dépôt public (lot 21). Seule la puce de l'outil est
+    lue, jusqu'à la puce suivante."""
+    commandes = _commandes_de_claude_md()
+    debut = "- `python -B poste/consommation.py [--jours N]` :"
+    assert debut in commandes
+    puce = commandes.split(debut, 1)[1].split(" - `", 1)[0]
+    for texte in (
+        "en lecture seule",
+        "sous Git Bash",
+        "sans appeler aucun modèle",
+        "n'affiche jamais le contenu d'un message",
+        "Il rend 0 sans alerte, 1 avec, 64 pour une erreur d'usage",
+        "hors de tout dépôt",
+        "une approximation",
+        "ni ses chiffres ni les noms de ses sessions",
+    ):
+        assert texte in puce, texte
+    assert (RACINE / "poste/consommation.py").is_file()
+
+
+def test_readme_dit_la_commande_de_la_consommation():
+    """Le README montre la commande de la consommation dans un bloc `sh`, et renvoie à « Commandes »
+    pour ses options (lot 21). Seule sa sous-section est lue, jusqu'au titre suivant."""
+    readme = (RACINE / "README.md").read_text(encoding="utf-8")
+    titre = "### Mesurer la consommation des sessions\n"
+    assert readme.count(titre) == 1
+    section = readme.split(titre, 1)[1].split("\n#", 1)[0]
+    bloc = section.split("```sh\n", 1)[1].split("```", 1)[0]
+    assert "python -B poste/consommation.py" in bloc
+    assert "(CLAUDE.md#commandes)" in section
+
+
 def _bloc_sh(texte, apres):
     """Le premier bloc `sh` qui suit `apres`, ses lignes sans le retrait de la puce qui le
     porte."""
@@ -1484,6 +1519,7 @@ def test_readme_du_depot_modele():
     assert "CLAUDE.md#état" in pourquoi, pourquoi
     assert "https://github.com/EdouardZemb/modele-projet/releases" in pourquoi, pourquoi
     assert re.findall(r"^### (.+)$", corps["Démarrer"], flags=re.MULTILINE) == [
+        "Mesurer la consommation des sessions",
         "Créer un projet",
         "Mettre à jour un projet",
         "Aligner un projet existant",
