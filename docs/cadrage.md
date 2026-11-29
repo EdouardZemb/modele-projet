@@ -637,6 +637,25 @@
 > - **le registre** gagne LE-114 à LE-126 ;
 > - **les « À relire » de la clôture** : ses neuf choix, acceptés tels quels par Edouard le 28/11.
 
+> **Amendé le 2026-11-29, à la clôture du lot 21, de la même façon.** Le lot 21 n'était pas au §11 :
+> il est le premier lot du design du 29/11/2026 sur la consommation de l'abonnement Claude, qui vit
+> hors du dépôt ; sa mini-spec est devenue l'issue #164 le 29/11 (PR #165 et #166). Mesurer avant
+> de réduire : un outil du poste lit les sessions de Claude Code et rend un rapport et des alertes.
+> Aucun fichier ne s'ajoute à ce que reçoit un projet (§4), et aucun fichier distribué ne change :
+>
+> - **§1** : `poste/` porte aussi `consommation.py`, la mesure de la consommation des sessions
+>   Claude Code du poste, avec son test, hors de `template/` : il n'est pas distribué. Il lit en
+>   lecture seule `~/.claude/projects`, sans appeler aucun modèle, n'en retient que des compteurs et
+>   des noms filtrés, jamais le texte d'un message, et garde son cache hors de tout dépôt. Il tourne
+>   sur le poste, par la session ou par Edouard, jamais en CI ; ses rapports restent sur le poste,
+>   et ni leurs chiffres ni les noms des sessions n'entrent dans un fichier du modèle ;
+> - **deux écarts à la spec du lot**, accordés par Edouard le 29/11, avec le plan, et déclarés dans
+>   #165 : le modèle demandé d'un agent de workflow n'est pas lu, et le rapport compte ces agents à
+>   part ; dans les alertes, une session est un fichier ;
+> - **le registre** gagne LE-128 à LE-132 ;
+> - **les « À relire » de la clôture** : ses huit choix, soumis à Edouard avant la fusion ; sa
+>   réponse est dans la PR de clôture.
+
 Ce cadrage est la partie publique de la spec de conception du modèle, issue d'une séance de questions avec Edouard : 12 questions, puis 5 parties de design validées une à une. La partie qui nomme le serveur est privée et n'est pas reproduite ici.
 
 ---
