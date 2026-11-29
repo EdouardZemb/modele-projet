@@ -134,6 +134,19 @@ Le cadrage est dans `docs/cadrage.md` ; ce que les lots ont appris, dans `docs/r
   n'a pas changé depuis elle n'est pas comparé, quelle que soit l'étiquette. Ce n'est donc pas un
   inventaire complet des fichiers gérés. `--prs N`, de 1 à 100, dit combien de PR récentes passent
   par les deux `texte_pr.py` (50 par défaut). `tests/test_releve.py` l'éprouve contre un faux `gh`.
+- `python -B poste/consommation.py [--jours N]` : la consommation des sessions de Claude Code du
+  poste, lue en lecture seule dans `~/.claude/projects`, sans appeler aucun modèle. Il se lance de
+  n'importe quel dossier, sous Git Bash, comme le relevé : sous PowerShell 5.1, une redirection
+  réencode la sortie en UTF-16. Le rapport donne le poids par rôle (session principale, agent), par
+  projet, par modèle et par taille de contexte du tour, le premier tour des agents, les lancements
+  d'agents, les outils et le premier mot des commandes, et les sessions les plus lourdes, puis les
+  alertes, chacune à son seuil réglable (`--help`). Le poids est une approximation, dont les
+  coefficients se règlent par option. L'outil ne lit que des compteurs et des noms, et n'affiche
+  jamais le contenu d'un message. Il rend 0 sans alerte, 1 avec, 64 pour une erreur d'usage. Son
+  cache, hors de tout dépôt, ne relit que les fichiers qui ont changé. Ses rapports restent sur le
+  poste, puisque ce dépôt est public : ni ses chiffres ni les noms de ses sessions n'entrent dans un
+  fichier, une issue ou une PR. `tests/test_consommation.py` l'éprouve sur des sessions factices,
+  écrites à la main.
 - `copier copy --vcs-ref <étiquette> gh:EdouardZemb/modele-projet <dossier>` : créer un projet.
 - `copier update` : mettre à jour un projet né du modèle (à lancer dans ce projet, pas ici).
 - `git config core.hooksPath .githooks` : à poser dans chaque clone et chaque worktree.
