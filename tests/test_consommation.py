@@ -241,7 +241,7 @@ def test_nom_du_projet(dossier, attendu):
     [
         ("git status", "git"),
         ("  cd /x && ls", "cd"),
-        (" git log", "git"),
+        ("\u2003git log", "git"),
         (" git log", "git"),
         ("Get-ChildItem -Path x", "Get-ChildItem"),
         ("a" * 40, "a" * 40),
