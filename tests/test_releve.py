@@ -1259,11 +1259,12 @@ SHA_METHODE = "d" * 40
 METHODE_DU_PROJET = "méthode du projet\n"
 
 
-def _relever_memoire(banc, faux, dossier: Path, claude: str | None, blobs=None):
+def _relever_memoire(banc, faux, dossier: Path, claude: str | None, blobs=None, entrees=None):
     """Un projet privé, à la tête, dont `CLAUDE.md` (s'il y en a un) importe sa copie de la méthode,
-    présente dans son arbre. `blobs` ajoute ou remplace des réponses."""
+    présente dans son arbre. `blobs` ajoute ou remplace des réponses, `entrees` des chemins de
+    l'arbre."""
     nom = "mem"
-    entrees = {"docs/modele/methode.md": SHA_METHODE}
+    entrees = {"docs/modele/methode.md": SHA_METHODE, **(entrees or {})}
     reponses = {
         cle("user/repos", affiliation="owner", per_page="100"): ok([[depot(nom, prive=True)]]),
     }
@@ -1343,6 +1344,33 @@ def test_memoire_claude_md_absent(banc, faux, tmp_path):
         "relevé : mem : mémoire : CLAUDE.md absent"
     ]
     assert r.code == releve.EXIT_RIEN
+
+
+def test_memoire_casse_du_projet(banc, faux, tmp_path):
+    # la porte exige le nom exact : `docs/a.md` ne répond pas à `@Docs/A.md`
+    claude = _claude("@Docs/A.md")
+    n = len(claude.encode("utf-8"))
+    r = _relever_memoire(banc, faux, tmp_path, claude, entrees={"docs/a.md": "e" * 40})
+    assert lignes_de(r.lignes, "mem", "mémoire") == [
+        f"{n} octets, budget 22000 : CLAUDE.md {n}",
+        "import absent : Docs/A.md",
+    ]
+    assert "relevé : mem : mémoire : import absent : Docs/A.md" in r.lignes
+    # un arbre qui n'a que `claude.md` n'a pas de `CLAUDE.md`
+    r = _relever_memoire(banc, faux, tmp_path, None, entrees={"claude.md": SHA_CLAUDE})
+    assert [ligne for ligne in r.lignes if ": mémoire" in ligne] == [
+        "relevé : mem : mémoire : CLAUDE.md absent"
+    ]
+
+
+def test_memoire_apres_garde_le_cr(banc, faux, tmp_path):
+    claude = "@docs/modele/methode.md\r\n# Mémoire\r\n"
+    a = len(claude.encode("utf-8"))
+    e = len(ESSENTIEL.encode("utf-8"))
+    r = _relever_memoire(banc, faux, tmp_path, claude)
+    assert lignes_de(r.lignes, "mem", "mémoire après la mise à jour") == [
+        f"{a + 2 + e} octets, budget {BUDGET} : CLAUDE.md {a + 2}, docs/modele/essentiel.md {e}",
+    ]
 
 
 def test_memoire_ne_cite_aucun_contenu(memoire):

@@ -1743,6 +1743,8 @@ def _blocs_sh(case):
 def test_liste_d_alignement():
     texte = (RACINE / "docs/aligner.md").read_text(encoding="utf-8")
     assert texte.splitlines()[0] == "# Aligner un projet existant sur le modèle"
+    # la ligne 1 de `CLAUDE.md` n'importe plus la méthode complète
+    assert "@docs/modele/methode.md" not in texte
     for fragment in (
         "copier copy --defaults --vcs-ref",
         "git diff --name-only",

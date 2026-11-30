@@ -2593,6 +2593,8 @@ def test_essentiel_regles_sans_porte():
         ".worktrees",
         "squash",
         "Fini",
+        "constats-acceptes.txt",
+        "Android",
     ):
         assert fragment in section, fragment
 

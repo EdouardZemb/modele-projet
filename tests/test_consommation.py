@@ -1223,6 +1223,21 @@ def test_meta_des_autres_agents_non_lue(tmp_path):
     assert lignes[lignes.index(TITRE_WORKFLOW) + 1] == "aucun agent de workflow dans la fenêtre"
 
 
+def test_agent_de_workflow_hors_de_la_fenetre(tmp_path):
+    # tous ses tours précèdent `DEPUIS` : il n'entre pas dans la section, même avec un modèle demandé
+    fiches = []
+    for relatif, lignes in {
+        WORKFLOW.format("a1"): [tour("m1", entree=1, sidechain=True, quand=VEILLE)],
+        "p/s2.jsonl": [tour("m2", entree=1)],
+    }.items():
+        if "workflows" in relatif:
+            meta(relatif, {"model": "sonnet"}, tmp_path)
+        fiches.append(fiche_de(tmp_path, lignes, relatif))
+    assert fiches[0]["demande"] == "sonnet"
+    lignes = consommation.rapport(fiches, DEPUIS, COEFFICIENTS, 12)
+    assert lignes[lignes.index(TITRE_WORKFLOW) + 1] == "aucun agent de workflow dans la fenêtre"
+
+
 def test_meta_sans_contenu(tmp_path):
     relatif = WORKFLOW.format("a1")
     meta(relatif, {"description": MARQUEUR, "model": MARQUEUR + " avec des espaces"}, tmp_path)

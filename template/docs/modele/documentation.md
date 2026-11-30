@@ -379,7 +379,10 @@ la porte les compte aussi.
 
 Ses écarts à Claude Code, rares. La porte ne compte pas ce que Claude Code charge dans des formes
 rares : un import dans un code en ligne d'un élément de liste, la suite d'un bloc clôturé jamais
-fermé dans un élément de liste, un code en ligne qui franchit deux éléments de liste ou un titre.
+fermé dans un élément de liste, un code en ligne qui franchit deux éléments de liste ou un titre,
+un commentaire HTML ouvert en milieu de ligne et fermé après une ligne vide (la porte retire tout
+jusqu'à sa fin, Claude Code lit ce qui suit la ligne vide), un `@chemin` entre deux accents graves
+échappés (la porte le prend pour un code en ligne).
 À l'inverse, elle compte ce que Claude Code ne charge pas : un import dans un bloc HTML qui n'est
 pas un commentaire, dans un tableau, dans un bloc indenté de quatre espaces, après un commentaire
 jamais fermé, après une ponctuation (`x.@a.md`). Un départ qui est un lien symbolique ou une

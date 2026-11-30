@@ -860,28 +860,24 @@ class _Releve:
         `memoire` de `documentation.py` : seuls des chemins, des tailles et des comptes. Une
         information, jamais une cause du code 1."""
         doc = self.doc
-        casses = {}
-        for chemin in sorted(arbre):
-            casses.setdefault(chemin.casefold(), chemin)
-        if doc.MEMOIRE.casefold() not in casses:
+        if doc.MEMOIRE not in arbre:
             self._dire(nom, "mémoire", "CLAUDE.md absent")
             return
         lus: dict[str, bytes] = {}
 
         def du_projet(chemin: str) -> bytes | None:
-            # la casse près, comme le disque de Windows ; un segment qui finit par un point ou une
-            # espace est absent, comme dans `lecteur`
+            # le nom exact, comme `lecteur` ; un segment qui finit par un point ou une espace est
+            # absent, comme dans `lecteur`
             if any(s.endswith((".", " ")) for s in chemin.split("/")):
                 return None
-            vrai = casses.get(chemin.casefold())
-            if vrai is None:
+            if chemin not in arbre:
                 return None
-            if vrai not in lus:
-                octets = _octets(self._api("mémoire", nom, f"{depot_api}/git/blobs/{arbre[vrai]}"))
+            if chemin not in lus:
+                octets = _octets(self._api("mémoire", nom, f"{depot_api}/git/blobs/{arbre[chemin]}"))
                 if octets is None:
                     raise _NonReleve("mémoire", "réponse illisible")
-                lus[vrai] = octets
-            return lus[vrai]
+                lus[chemin] = octets
+            return lus[chemin]
 
         def apres(chemin: str) -> bytes | None:
             if chemin.startswith("docs/modele/"):
