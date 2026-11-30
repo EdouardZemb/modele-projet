@@ -87,4 +87,5 @@ communs » sont dits plus haut ; leur section les détaille.
 
 Dans `docs/modele/documentation.md`, avant d'écrire le README, l'État de `CLAUDE.md` ou un ADR,
 ou de retirer un texte : « Le README », « L'« État » et le journal », « Les ADR », « Retirer un
-texte » ; pour répondre à l'avertissement de la mémoire : « La mémoire de CLAUDE.md ».
+texte » ; pour répondre à l'avertissement de la mémoire : « La mémoire de CLAUDE.md (avertit en
+CI) ».
