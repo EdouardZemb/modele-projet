@@ -64,11 +64,12 @@ Chaque case se coche dans la PR d'alignement. Une case qui ne s'applique pas au 
 ## 3. Les reports à la main
 
 - [ ] **`CLAUDE.md`** : la ligne 1 devient `@docs/modele/essentiel.md`, suivie d'une ligne vide.
-      Retirer ce que l'essentiel couvre désormais (les invariants communs, les commits, les
-      questions groupées, « Fini ») ; garder ce qui est propre au projet. L'« État » au présent,
-      40 lignes non vides au plus : le passé va aux publications ou au journal des versions
-      (`docs/modele/documentation.md`, « L'« État » et le journal »). La mémoire du projet, `CLAUDE.md`
-      et ce qu'il importe, tient dans 22 000 octets : `python -B scripts/modele/documentation.py
+      Retirer ce que l'essentiel ou la méthode complète couvrent (les invariants communs, les
+      commits, les questions groupées, « Fini », le cycle d'un lot) ; garder ce qui est propre au
+      projet. L'« État » au présent, 40 lignes non vides au plus : le passé va aux publications ou
+      au journal des versions (`docs/modele/documentation.md`, « L'« État » et le journal »). La
+      mémoire du projet, `CLAUDE.md`, `.claude/CLAUDE.md`, les règles de `.claude/rules/` et ce
+      qu'ils importent, tient dans 22 000 octets : `python -B scripts/modele/documentation.py
       --memoire` la mesure, et la CI avertit au-delà, avant de refuser à la version suivante du
       modèle.
 - [ ] **`README.md`** à la forme de sa variante, code ou données (`docs/modele/documentation.md`,

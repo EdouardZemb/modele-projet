@@ -30,13 +30,15 @@ Ils s'ajoutent à ceux du projet.
   valeur est éprouvé par un mutant : la valeur changée le fait échouer. Un contrôle qui dépend du
   comportement d'un outil a un test sur le cas limite que cet outil traite autrement.
 - « Fini » : tests verts, CI verte, `CLAUDE.md` et ADR à jour, déployé, vérifié là où
-  l'application sert.
+  l'application sert (sur un téléphone Android pour une application mobile).
 - Ne jamais relancer `texte-pr` : une relance relit le titre et le corps d'origine. Pour relire le
   texte d'une PR, on retouche son titre ou son corps.
 - Les chemins gérés (`.githooks/`, `scripts/modele/`, `docs/modele/`, `.github/modele/`,
   `.github/workflows/modele-*.yml`, `.claude/skills/consigner/`) restent exclus des formateurs et
   des linters du projet.
 - Un conflit de `copier update` dans un fichier géré se résout en faveur du modèle.
+- Un constat de l'historique ne s'accepte dans `.github/constats-acceptes.txt` qu'avec Edouard, qui
+  relit cette liste.
 - La mutation des tests du domaine et le test d'isolation des chemins de données sont des
   obligations du projet, avec l'outil de sa stack.
 - Les questions à Edouard partent en un seul bloc, numérotées, chacune avec sa réponse par défaut.
@@ -66,7 +68,8 @@ Dans `docs/modele/methode.md`, avant de :
 
 - ouvrir un lot, le mener, le clore : « Le cycle d'un lot », puis « Le registre » ;
 - écrire un plan, le revoir, l'exécuter : « Les outils », dont « Les quatre sections d'un plan »,
-  « Un lot en tranches », « La clôture d'un plan » et « La revue du plan » ;
+  « Un lot en tranches », « La clôture d'un plan » et « La revue du plan », et, s'il touche
+  plusieurs dépôts, « Le garde ne fusionne que dans le dépôt de la session » ;
 - ouvrir une PR : « Le texte de la PR », dont « Éprouver le texte avant d'ouvrir la PR » ;
 - fusionner : « Qui fusionne : la réponse `fusion` » et « Le garde ne fusionne que dans le dépôt
   de la session » ;
@@ -84,4 +87,4 @@ communs » sont dits plus haut ; leur section les détaille.
 
 Dans `docs/modele/documentation.md`, avant d'écrire le README, l'État de `CLAUDE.md` ou un ADR,
 ou de retirer un texte : « Le README », « L'« État » et le journal », « Les ADR », « Retirer un
-texte ».
+texte » ; pour répondre à l'avertissement de la mémoire : « La mémoire de CLAUDE.md ».

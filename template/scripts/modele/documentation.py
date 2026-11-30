@@ -39,7 +39,8 @@ règles ; les fichiers d'ADR (sous `docs/decisions/` ou `docs/adr/`, sauf leur `
 deux premières, et leur dossier relève de la troisième. Les constats suivent l'ordre des liens, un
 par chemin. Rien à signaler ne donne rien, sauf un README qui ne lie aucun document du dépôt, ou
 pas de README. Ce contrôle ne refuse jamais et ne lance aucun sous-processus : `signaux.py` le
-lance au `SessionStart`, jamais la CI. Les quatre suivants non plus.
+lance au `SessionStart`, jamais la CI. La CI ne lance pas non plus les trois suivants ; la mémoire
+a sa propre étape en CI (`--memoire`).
 
 L'« État » trop long. Dans `CLAUDE.md`, les sections « État » de niveau 2 (titre sans égard à la
 casse), jusqu'au titre suivant de même niveau ou d'un niveau supérieur, ont plus de 40 lignes non
@@ -115,13 +116,16 @@ Les formes rares que la porte ne compte pas, alors que Claude Code les charge si
 existe : un import dans un code en ligne d'un élément de liste (Claude Code lit le texte brut de
 l'élément) ; la suite d'un bloc clôturé jamais fermé dans un élément de liste (la porte vide
 jusqu'à la fin) ; un code en ligne qui franchit deux éléments de liste ou un titre, sans ligne
-vide. À l'inverse, la porte compte ce que Claude Code ne charge pas : un import dans un bloc HTML
-qui n'est pas un commentaire, dans un tableau, dans un bloc indenté de quatre espaces, après un
-commentaire jamais fermé, après une ponctuation (`x.@a.md`). Un lien symbolique extrait en
-fichier texte sous Windows est lu comme un fichier ordinaire. Un départ lié (un `CLAUDE.md`, un
-`.claude/CLAUDE.md` ou une règle de `.claude/rules/` qui est un lien symbolique ou une jonction)
-est ignoré, sans constat, alors que Claude Code le charge : un `CLAUDE.md` lié donne « CLAUDE.md
-absent ». Une erreur inattendue de la porte donne « mémoire : non lue (erreur) », et le code 0.
+vide ; un commentaire HTML ouvert en milieu de ligne et fermé après une ligne vide (la porte
+retire tout jusqu'à sa fin, Claude Code lit ce qui suit la ligne vide) ; un `@chemin` entre deux
+accents graves échappés, que la porte prend pour un code en ligne. À l'inverse, la porte compte ce
+que Claude Code ne charge pas : un import dans un bloc HTML qui n'est pas un commentaire, dans un
+tableau, dans un bloc indenté de quatre espaces, après un commentaire jamais fermé, après une
+ponctuation (`x.@a.md`). Un lien symbolique extrait en fichier texte sous Windows est lu comme un
+fichier ordinaire. Un départ lié (un `CLAUDE.md`, un `.claude/CLAUDE.md` ou une règle de
+`.claude/rules/` qui est un lien symbolique ou une jonction) est ignoré, sans constat, alors que
+Claude Code le charge : un `CLAUDE.md` lié donne « CLAUDE.md absent ». Une erreur inattendue de la
+porte donne « mémoire : non lue (erreur) », et le code 0.
 
 Le démarrage d'une session lance la même lecture, sans sous-processus, comme le cinquième
 avertissement (`avertissement_memoire`), après l'issue citée. Il ne dit rien sous le budget, sans
@@ -225,8 +229,8 @@ Usage : documentation.py [--racine DOSSIER] [--avertissements | --gabarits-vides
         --avertissements lance les cinq avertissements, et imprime un constat par ligne ;
         --gabarits-vides en est le synonyme ;
         --memoire lance la mémoire de CLAUDE.md : ses lignes, puis, sous GitHub Actions
-        (`GITHUB_ACTIONS` vaut `true`), une annotation `::warning` par constat ; elle est
-        exclusive des deux autres)
+        (`GITHUB_ACTIONS` vaut `true`), une annotation `::warning` qui reprend les constats, joints
+        par « ; » ; elle est exclusive des deux autres)
 
 Retour : 0 rien à signaler, 1 refus, 64 erreur d'usage ; avec --avertissements, toujours 0, hors
          d'une erreur d'usage ; avec --memoire, 1 seulement si `MEMOIRE_REFUSE` est vrai et le

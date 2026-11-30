@@ -152,11 +152,11 @@ pas de la discipline de celui qui travaille ?
   recherches dans le texte, qui avertissent de même et ne lisent pas le réseau.
 - **La CI refuse la licence et la carte de la racine** (amendement du 2026-11-06), par
   `scripts/modele/documentation.py`, à l'avant-dernière étape du job `confidentialite` du socle,
-  déjà requis par la règle de protection. En nature `code`, `LICENSE` doit être présent et non vide ; la
-  nature s'y lit comme la lit la porte, jamais dans la PR. Dans tout dépôt, chaque fichier `.md` de
-  la racine, sauf `README.md`, est lié par un lien Markdown, `CLAUDE.md` depuis le README, un autre
-  depuis le README ou depuis « Ce qui fait foi » de `CLAUDE.md` : un nom entre accents graves ne se
-  suit pas ; `README.md` et `CLAUDE.md` doivent exister.
+  déjà requis par la règle de protection. En nature `code`, `LICENSE` doit être présent et non vide
+  ; la nature s'y lit comme la lit la porte, jamais dans la PR. Dans tout dépôt, chaque fichier
+  `.md` de la racine, sauf `README.md`, est lié par un lien Markdown, `CLAUDE.md` depuis le README,
+  un autre depuis le README ou depuis « Ce qui fait foi » de `CLAUDE.md` : un nom entre accents
+  graves ne se suit pas ; `README.md` et `CLAUDE.md` doivent exister.
 - **La CI mesure la mémoire de `CLAUDE.md`** (amendement du 2026-11-30), par
   `scripts/modele/documentation.py --memoire`, à la dernière étape du même job, après la licence et
   la carte : un refus de l'une la saute, la CI étant déjà rouge. La mémoire est ce que Claude Code
