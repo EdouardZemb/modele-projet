@@ -363,3 +363,20 @@ def test_memoire_sortie_sans_contenu(tmp_path, capsys):
     code, sortie = lancer_memoire(tmp_path, capsys)
     assert code == 0
     assert MARQUEUR not in "\n".join(sortie)
+
+
+def test_memoire_erreur_avertit(tmp_path, capsys, monkeypatch):
+    """Une erreur inattendue de la porte n'est pas un rouge : elle avertit, et rend 0."""
+
+    def casse(*_):
+        raise RuntimeError("boum")
+
+    ecrire(tmp_path, "CLAUDE.md", "x\n")
+    monkeypatch.setattr(d, "memoire", casse)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    code, sortie = lancer_memoire(tmp_path, capsys)
+    assert code == 0
+    assert sortie == [
+        "documentation : mémoire : non lue (erreur)",
+        "::warning title=Mémoire de CLAUDE.md::mémoire : non lue (erreur)",
+    ]

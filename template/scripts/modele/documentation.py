@@ -118,7 +118,10 @@ jusqu'à la fin) ; un code en ligne qui franchit deux éléments de liste ou un 
 vide. À l'inverse, la porte compte ce que Claude Code ne charge pas : un import dans un bloc HTML
 qui n'est pas un commentaire, dans un tableau, dans un bloc indenté de quatre espaces, après un
 commentaire jamais fermé, après une ponctuation (`x.@a.md`). Un lien symbolique extrait en
-fichier texte sous Windows est lu comme un fichier ordinaire.
+fichier texte sous Windows est lu comme un fichier ordinaire. Un départ lié (un `CLAUDE.md`, un
+`.claude/CLAUDE.md` ou une règle de `.claude/rules/` qui est un lien symbolique ou une jonction)
+est ignoré, sans constat, alors que Claude Code le charge : un `CLAUDE.md` lié donne « CLAUDE.md
+absent ». Une erreur inattendue de la porte donne « mémoire : non lue (erreur) », et le code 0.
 
 Ce qui est un lien : un lien en ligne, `[…](cible)` ou `![…](cible)`, avec un titre ou des
 chevrons, son texte sur plusieurs lignes ou entre crochets au besoin, une image cliquable donnant
@@ -997,6 +1000,7 @@ def imports(texte: str) -> list[str]:
 
 
 def _est_lie(chemin: str) -> bool:
+    # Même logique que `_est_lie` de `poste/consommation.py` : à garder pareilles.
     """Un lien symbolique ou une jonction. Une jonction Windows n'est pas un `islink`, quelle que
     soit la version de Python ; `os.path.isjunction` ne vient qu'avec Python 3.12 : avant lui, le
     repli lit les attributs de reparse."""
@@ -1248,7 +1252,10 @@ def main(argv: list[str] | None = None) -> int:
         print("documentation : racine introuvable (voir --help)", file=sys.stderr)
         return EXIT_USAGE
     if args.memoire:
-        lignes, constats, refus = _controle_memoire(args.racine)
+        try:
+            lignes, constats, refus = _controle_memoire(args.racine)
+        except Exception:  # noqa: BLE001 - la porte n'avertit qu'en cette version : jamais de rouge
+            lignes, constats, refus = ["mémoire : non lue (erreur)"], ["mémoire : non lue (erreur)"], False
         for ligne in lignes:
             print(PREFIXE + ligne)
         if constats and os.environ.get("GITHUB_ACTIONS") == "true":
