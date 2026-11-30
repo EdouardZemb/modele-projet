@@ -155,8 +155,8 @@ Le cadrage est dans `docs/cadrage.md` ; ce que les lots ont appris, dans `docs/r
   réencode la sortie en UTF-16. Le rapport donne le poids par rôle (session principale, agent), par
   projet, par modèle et par taille de contexte du tour, le premier tour des agents, les lancements
   d'agents, le modèle demandé aux agents de workflow, les outils et le premier mot des commandes,
-  et les sessions les plus lourdes, puis les alertes, chacune à son seuil réglable (`--help`). Le poids est une approximation, dont les
-  coefficients se règlent par option. L'outil ne lit que des compteurs et des noms, et n'affiche
+  et les sessions les plus lourdes, puis les alertes, chacune à son seuil réglable (`--help`). Le
+  poids est une approximation, dont les coefficients se règlent par option. L'outil ne lit que des compteurs et des noms, et n'affiche
   jamais le contenu d'un message. Il rend 0 sans alerte, 1 avec, 64 pour une erreur d'usage. Son
   cache, hors de tout dépôt, ne relit que les fichiers qui ont changé. Ses rapports restent sur le
   poste, puisque ce dépôt est public : ni ses chiffres ni les noms de ses sessions n'entrent dans un
