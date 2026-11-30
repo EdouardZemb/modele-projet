@@ -615,7 +615,7 @@ def test_formes_d_agent_et_fichier_a_la_racine(tmp_path):
 
 
 def _entete(r, **autre):
-    base = {"version": 2, "racine": str(r), "fiches": {}}
+    base = {"version": 3, "racine": str(r), "fiches": {}}
     base.update(autre)
     return base
 
@@ -626,10 +626,11 @@ def _entete(r, **autre):
         ('{"vers', "cache : illisible, refait"),
         ("[]", "cache : illisible, refait"),
         (lambda r: json.dumps(_entete(r, version=1)), "cache : d'une autre version, refait"),
-        (lambda r: json.dumps(_entete(r, version=3)), "cache : d'une autre version, refait"),
+        (lambda r: json.dumps(_entete(r, version=2)), "cache : d'une autre version, refait"),
         (lambda r: json.dumps(_entete(r, fiches=[])), "cache : illisible, refait"),
         (lambda r: json.dumps(_entete(r, version=True)), "cache : d'une autre version, refait"),
         (lambda r: json.dumps(_entete(r, version=2.0)), "cache : d'une autre version, refait"),
+        (lambda r: json.dumps(_entete(r, version=3.0)), "cache : d'une autre version, refait"),
         (
             lambda r: json.dumps(_entete(r, racine="/ailleurs")),
             "cache : d'une autre racine, refait",
@@ -724,7 +725,7 @@ def test_cache_aller_retour(tmp_path):
     assert b"\r" not in brut
     assert MARQUEUR.encode("utf-8") not in brut
     contenu = json.loads(brut.decode("utf-8"))
-    assert contenu["version"] == 2
+    assert contenu["version"] == 3
     assert contenu["racine"] == str(racine)
     assert consommation.charger_cache(chemin, racine) == (cache, None)
 
@@ -1143,15 +1144,152 @@ def test_par_modele(tmp_path):
     ]
 
 
+TITRE_WORKFLOW = "## Agents de workflow (modèle demandé, lu dans leurs métadonnées)"
+WORKFLOW = "p/s1/subagents/workflows/wf_1/agent-{}.jsonl"
+
+
+def meta(relatif_jsonl, contenu, racine):
+    """Écrit le `.meta.json` voisin d'un agent : un `dict` en JSON, des `bytes` tels quels."""
+    chemin = Path(racine, *relatif_jsonl.removesuffix(".jsonl").split("/")).with_suffix(
+        ".meta.json"
+    )
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(contenu, (dict, list)):
+        contenu = json.dumps(contenu).encode("utf-8")
+    chemin.write_bytes(contenu)
+
+
 def test_agents_de_workflow(tmp_path):
     lignes = rapport_de(
         tmp_path,
         {
-            "p/s1/subagents/workflows/wf_1/agent-a1.jsonl": [tour("m1", entree=1, sidechain=True)],
+            WORKFLOW.format("a1"): [tour("m1", entree=1, sidechain=True)],
             "p/s1/subagents/agent-a2.jsonl": [tour("m2", entree=1, sidechain=True)],
         },
     )
-    assert "agents de workflow, dont le modèle demandé n'est pas lu : 1" in lignes
+    debut = lignes.index(TITRE_WORKFLOW)
+    assert lignes[debut + 1 : debut + 3] == [
+        "1 : modèle demandé (non dit)",
+        "sans modèle demandé : 1 sur 1",
+    ]
+    assert any("2 agents, dont 1 de workflow" in ligne for ligne in lignes)
+    assert not any("n'est pas lu" in ligne for ligne in lignes)
+
+
+def test_modele_demande_des_agents_de_workflow(tmp_path):
+    fichiers = {
+        WORKFLOW.format(f"a{i}"): [tour(f"m{i}", entree=1, sidechain=True)] for i in range(5)
+    }
+    fiches = []
+    for i, (relatif, lignes) in enumerate(fichiers.items()):
+        chemin = ecrire(tmp_path, relatif, lignes)
+        contenu = [
+            {"model": "sonnet"},
+            {"model": "claude-opus-5-5"},
+            {},
+            None,
+            {"model": [1]},
+        ][i]
+        if contenu is not None:
+            meta(relatif, contenu, tmp_path)
+        fiches.append(consommation.lire_fichier(chemin, tmp_path))
+    assert [f["demande"] for f in fiches] == [
+        "sonnet",
+        "claude-opus-5-5",
+        "(non dit)",
+        "(non dit)",
+        "(illisible)",
+    ]
+    lignes = consommation.rapport(fiches, DEPUIS, COEFFICIENTS, 12)
+    debut = lignes.index(TITRE_WORKFLOW)
+    assert lignes[debut : debut + 6] == [
+        TITRE_WORKFLOW,
+        "2 : modèle demandé (non dit)",
+        "1 : modèle demandé (illisible)",
+        "1 : modèle demandé claude-opus-5-5",
+        "1 : modèle demandé sonnet",
+        "sans modèle demandé : 2 sur 5",
+    ]
+
+
+def test_meta_des_autres_agents_non_lue(tmp_path):
+    relatif = "p/s1/subagents/agent-a1.jsonl"
+    meta(relatif, {"model": "haiku"}, tmp_path)
+    fiche = fiche_de(tmp_path, [tour("m1", entree=1, sidechain=True)], relatif)
+    assert fiche["demande"] is None
+    meta("p/s2.jsonl", {"model": "haiku"}, tmp_path)
+    assert fiche_de(tmp_path, [tour("m1", entree=1)], "p/s2.jsonl")["demande"] is None
+    lignes = consommation.rapport([fiche], DEPUIS, COEFFICIENTS, 12)
+    assert lignes[lignes.index(TITRE_WORKFLOW) + 1] == "aucun agent de workflow dans la fenêtre"
+
+
+def test_meta_sans_contenu(tmp_path):
+    relatif = WORKFLOW.format("a1")
+    meta(relatif, {"description": MARQUEUR, "model": MARQUEUR + " avec des espaces"}, tmp_path)
+    fiche = fiche_de(tmp_path, [tour("m1", entree=1, sidechain=True)], relatif)
+    assert fiche["demande"] == "(illisible)"
+    lignes = consommation.rapport([fiche], DEPUIS, COEFFICIENTS, 12)
+    assert "1 : modèle demandé (illisible)" in lignes
+    assert MARQUEUR not in chr(10).join(lignes)
+    assert MARQUEUR not in json.dumps(fiche)
+
+
+@pytest.mark.parametrize(
+    "contenu",
+    [
+        bytes([255, 254]) + '{"model":"sonnet"}'.encode("utf-16-le"),
+        b"[" * 100000,
+        bytes([255]) + b"{}",
+        b'{"model":42}',
+        b'{"model":null}',
+        b'{"model":""}',
+        b"",
+        b'"sonnet"',
+        b"[1]",
+    ],
+    ids=[
+        "utf16",
+        "imbrication",
+        "octet-invalide",
+        "nombre",
+        "null",
+        "vide",
+        "fichier-vide",
+        "texte",
+        "liste",
+    ],
+)
+def test_meta_illisible_ne_remonte_pas(tmp_path, contenu):
+    relatif = WORKFLOW.format("a1")
+    meta(relatif, contenu, tmp_path)
+    fiche = fiche_de(
+        tmp_path,
+        [tour("m1", entree=1, sidechain=True), tour("m2", entree=1, sidechain=True)],
+        relatif,
+    )
+    assert fiche["demande"] == "(illisible)"
+    assert len(fiche["tours"]) == 2
+
+
+def test_meta_est_un_dossier_ne_remonte_pas(tmp_path):
+    relatif = WORKFLOW.format("a1")
+    (tmp_path / "p/s1/subagents/workflows/wf_1/agent-a1.meta.json").mkdir(parents=True)
+    fiche = fiche_de(tmp_path, [tour("m1", entree=1, sidechain=True)], relatif)
+    assert fiche["demande"] == "(illisible)"
+
+
+def test_demande_entre_dans_le_cache(tmp_path):
+    relatif = WORKFLOW.format("a1")
+    meta(relatif, {"model": "sonnet"}, tmp_path)
+    date(ecrire(tmp_path, relatif, [tour("m1", entree=1, sidechain=True)]), MAINTENANT_NS)
+    _, cache, _ = consommation.collecter(tmp_path, DEPUIS_NS, {})
+    cle = relatif
+    assert cache[cle]["demande"] == "sonnet"
+    assert consommation.fiche_valide(cache[cle])
+    assert not consommation.fiche_valide({**cache[cle], "demande": None})
+    assert not consommation.fiche_valide({**cache[cle], "demande": 3})
+    sans = {k: v for k, v in cache[cle].items() if k != "demande"}
+    assert not consommation.fiche_valide(sans)
 
 
 @pytest.mark.parametrize(

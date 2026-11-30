@@ -28,8 +28,12 @@ dépôt git.
 
 Ses limites : un message copié dans deux fichiers (une session reprise) compte deux fois ; un
 fichier dont la date a été remise avant ses tours les cache ; un fichier réécrit à la même taille et
-à la même date n'est pas relu ; seuls les agents lancés par l'outil `Agent` ou `Task` disent leur
-modèle demandé ; le poids n'est ni le quota ni un prix ; une ligne illisible ou de forme inconnue
+à la même date n'est pas relu ; seuls les agents lancés par l'outil `Agent` ou `Task` et les agents de
+workflow disent leur modèle demandé, les seconds par le champ `model` de leur `agent-<id>.meta.json`
+(voisin du `.jsonl`, lu une fois par fichier de session, et gardé par la fiche du cache) : ce champ
+n'est pas documenté, il peut porter un alias (`sonnet`) ou un nom complet, et une métadonnée réécrite
+après son `.jsonl` n'est pas relue ; le type d'un agent de workflow (`agentType`) n'est pas lu ; le
+poids n'est ni le quota ni un prix ; une ligne illisible ou de forme inconnue
 n'est jamais prise pour une valeur, mais les compteurs d'une ligne bien formée sont crus ; sous
 Windows sans `LongPathsEnabled`, un chemin de plus de 260 caractères ne s'ouvre pas : il compte
 parmi les fichiers illisibles ; un poste qui déplace la configuration de Claude Code
@@ -39,7 +43,7 @@ porterait une ligne `isSidechain` passe tout entier aux agents ; un message gard
 première ligne : des lignes d'un même message aux usages différents ne sont pas sommées ; un appel
 d'attente se reconnaît au seul premier mot de la commande (`cd x && sleep 5` n'en est pas un) ;
 seul un agent lancé par l'outil `Agent` ou `Task` paraît parmi les lancements : un agent de
-workflow est compté à part, et un agent né autrement ne paraîtrait dans aucun des deux ; un dossier
+workflow a sa section, et un agent né autrement ne paraîtrait dans aucun des deux ; un dossier
 lié (lien symbolique, jonction) sous la racine n'est pas suivi.
 """
 
@@ -65,10 +69,11 @@ EXIT_ALERTE = 1
 EXIT_USAGE = 64
 PREFIXE = "consommation : "
 PREFIXE_CACHE = "cache : "
-VERSION_CACHE = 2
+VERSION_CACHE = 3
 EPOQUE = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 ILLISIBLE = "(illisible)"
+NON_DIT = "(non dit)"
 AUTRE = "(autre)"
 OUTILS_DE_LANCEMENT = ("Agent", "Task")
 OUTILS_DE_COMMANDE = ("Bash", "PowerShell")
@@ -167,6 +172,27 @@ def _decoder(brut: bytes) -> object:
     return json.loads(brut.decode("utf-8"))
 
 
+def _demande_du_workflow(chemin: Path) -> str:
+    """Le modèle demandé à un agent de workflow : le champ `model` de son `agent-<id>.meta.json`,
+    voisin du `.jsonl`, passé par `affichable`. `(non dit)` si le fichier ou le champ manque ;
+    `(illisible)` si le fichier ne s'ouvre pas, ne se décode pas en UTF-8 strict, n'est pas un objet
+    JSON, ou porte un `model` qui n'est pas un texte. Jamais rien d'autre du fichier, et aucune
+    erreur ne remonte."""
+    meta = chemin.with_name(chemin.name.removesuffix(".jsonl") + ".meta.json")
+    try:
+        with open(meta, "rb") as f:
+            contenu = _decoder(f.read())
+    except FileNotFoundError:
+        return NON_DIT
+    except (OSError, ValueError, RecursionError):
+        return ILLISIBLE
+    if not isinstance(contenu, dict):
+        return ILLISIBLE
+    if "model" not in contenu:
+        return NON_DIT
+    return affichable(contenu["model"])
+
+
 def lire_fichier(chemin: Path, racine: Path) -> dict:
     """La fiche d'un fichier de session, sans `taille` ni `mtime_ns`. Le fichier se lit en binaire,
     ligne à ligne : la mémoire tient la ligne, pas le fichier. Lève `OSError` s'il ne s'ouvre pas
@@ -179,10 +205,12 @@ def lire_fichier(chemin: Path, racine: Path) -> dict:
         else None
     )
     session = parts[1].removesuffix(".jsonl") if len(parts) > 1 else ""
+    workflow = "subagents" in parts and "workflows" in parts[parts.index("subagents") + 1 :]
     fiche = {
         "projet": nom_du_projet(parts[0]),
         "role": "agent" if "subagents" in parts or agent is not None else "principal",
-        "workflow": "subagents" in parts and "workflows" in parts[parts.index("subagents") + 1 :],
+        "workflow": workflow,
+        "demande": _demande_du_workflow(chemin) if workflow else None,
         "session": session,
         "agent": agent,
         "tours": [],
@@ -238,7 +266,7 @@ def lire_fichier(chemin: Path, racine: Path) -> dict:
                         if "subagent_type" in entree
                         else "(aucun)"
                     )
-                    demande = affichable(entree["model"]) if "model" in entree else "(non dit)"
+                    demande = affichable(entree["model"]) if "model" in entree else NON_DIT
                     fiche["lancements"].append([horodatage, genre, demande])
     return fiche
 
@@ -343,6 +371,11 @@ def fiche_valide(fiche: object) -> bool:
         isinstance(fiche.get("projet"), str)
         and fiche.get("role") in ("principal", "agent")
         and isinstance(fiche.get("workflow"), bool)
+        and (
+            isinstance(fiche.get("demande"), str)
+            if fiche["workflow"]
+            else fiche.get("demande") is None
+        )
         and isinstance(fiche.get("session"), str)
         and (fiche.get("agent") is None or isinstance(fiche.get("agent"), str))
         and _lignes_de(fiche.get("tours"), (str, str, int, int, int, int))
@@ -589,6 +622,7 @@ def rapport(
     mots: dict[str, int] = {}
     attentes = 0
     lancements: dict[tuple[str, str], int] = {}
+    demandes: dict[str, int] = {}
     lourds: list[tuple[float, str, str, str, int, str]] = []
     for fiche in fiches:
         for o in fiche["outils"]:
@@ -609,6 +643,8 @@ def rapport(
         roles[role].ajouter(fiche, dans, coefficients)
         projet = projets.setdefault(fiche["projet"], {"principal": _Cumul(), "agent": _Cumul()})
         projet[role].ajouter(fiche, dans, coefficients)
+        if fiche["workflow"]:
+            demandes[fiche["demande"]] = demandes.get(fiche["demande"], 0) + 1
         if role == "agent" and fiche["tours"][0][0][:19] >= depuis:
             premiers.setdefault(fiche["projet"], []).append(contexte(fiche["tours"][0]))
         for t in dans:
@@ -682,11 +718,17 @@ def rapport(
     else:
         for (type_, demande), n in sorted(lancements.items(), key=lambda e: (-e[1], e[0])):
             lignes.append(f"{n} : type {type_}, modèle demandé {demande}")
-        sans = sum(n for (_, demande), n in lancements.items() if demande == "(non dit)")
+        sans = sum(n for (_, demande), n in lancements.items() if demande == NON_DIT)
         lignes.append(f"sans modèle demandé : {sans} sur {sum(lancements.values())}")
-    lignes.append(
-        f"agents de workflow, dont le modèle demandé n'est pas lu : {roles['agent'].workflows}"
-    )
+    lignes.append("## Agents de workflow (modèle demandé, lu dans leurs métadonnées)")
+    if not demandes:
+        lignes.append("aucun agent de workflow dans la fenêtre")
+    else:
+        for demande, n in sorted(demandes.items(), key=lambda e: (-e[1], e[0])):
+            lignes.append(f"{n} : modèle demandé {demande}")
+        lignes.append(
+            f"sans modèle demandé : {demandes.get(NON_DIT, 0)} sur {sum(demandes.values())}"
+        )
     lignes.append("## Outils (appels)")
     if not outils:
         lignes.append("aucun appel d'outil dans la fenêtre")
