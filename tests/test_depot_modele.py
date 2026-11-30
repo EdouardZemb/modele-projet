@@ -1695,6 +1695,11 @@ def test_ci_du_depot_modele_suit_le_socle():
         for e in socle["jobs"]["confidentialite"]["steps"]
     ]
     assert racine["jobs"]["confidentialite"]["steps"] == attendues
+    # La mémoire de `CLAUDE.md` en est la dernière, par le script du modèle.
+    assert racine["jobs"]["confidentialite"]["steps"][-1] == {
+        "name": "La mémoire de CLAUDE.md (budget)",
+        "run": "python template/scripts/modele/documentation.py --memoire",
+    }
 
 
 def _blocs_sh(case):
