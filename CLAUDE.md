@@ -1,4 +1,4 @@
-@template/docs/modele/methode.md
+@template/docs/modele/essentiel.md
 
 # modele-projet
 
@@ -167,7 +167,9 @@ Le cadrage est dans `docs/cadrage.md` ; ce que les lots ont appris, dans `docs/r
 - `docs/cadrage.md` : les décisions, le contrat, les cibles, les lots.
 - [Le journal des versions](CHANGELOG.md) : l'histoire du modèle, version par version.
 - Les ADR hérités, dans `template/docs/modele/decisions/`.
-- `template/docs/modele/methode.md` : la méthode distribuée aux projets.
+- `template/docs/modele/essentiel.md` : l'essentiel de la méthode, que ce dépôt importe, et que le
+  `CLAUDE.md` de chaque projet importe ; `template/docs/modele/methode.md` : la méthode complète
+  distribuée aux projets, qui se lit à la demande.
 - `docs/aligner.md` : la liste de contrôle « Aligner un projet existant », à suivre case par case
   dans chaque lot d'alignement.
 
@@ -177,7 +179,8 @@ Le cadrage est dans `docs/cadrage.md` ; ce que les lots ont appris, dans `docs/r
 2. Toute modification de `template/` vient avec son test.
 3. Un fichier qui contient `${{` n'est pas `.jinja`, sauf si chaque expression y est enveloppée
    dans `{% raw %}`.
-4. `template/docs/modele/methode.md` ne contient aucune syntaxe Jinja.
+4. `template/docs/modele/essentiel.md` et `template/docs/modele/methode.md` ne contiennent aucune
+   syntaxe Jinja.
 
 ## Exploitation
 

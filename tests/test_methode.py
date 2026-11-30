@@ -821,6 +821,7 @@ def test_m0002_amende():
         "2026-11-06",
         "2026-11-22",
         "2026-11-22",
+        "2026-11-30",
     ]
     assert (
         "- **Amendé** le 2026-10-29, avec le lot 11 : la porte suit la nature du dépôt, de code ou "
@@ -948,7 +949,8 @@ def test_methode_ligne_signaux():
         "GitHub : les exécutions de la branche principale, les PR ouvertes et les workflows "
         "désactivés. Il ne bloque jamais. Il signale aussi un gabarit resté vide que le README lie, "
         "un README qui ne lie aucun document du dépôt, un « État » de `CLAUDE.md` de plus de 40 "
-        "lignes, et, dans le README, une copie qui se périme (une version, une heure, un arbre de "
+        "lignes, une mémoire au-delà du budget, un import absent ou hors du dépôt, et, dans le "
+        "README, une copie qui se périme (une version, une heure, un arbre de "
         "fichiers, un lot au futur) ou une issue citée. Ce que n'importe qui écrit depuis un fork "
         "n'entre pas dans le contexte de Claude : "
     )
@@ -1619,7 +1621,7 @@ def test_documentation_md(tmp_path, env_isole):
         # ce que les avertissements ont de commun
         "le hook les lit sans sous-processus ni réseau",
         "seul son délai de 30 s les borne",
-        "aucun ne refuse, et la CI n'en lance aucun",
+        "aucun ne refuse ; la CI n'en lance aucun, et mesure la mémoire à sa propre étape",
         "chacun tourne sous sa garde, et son erreur donne son constat",
         "Un constat donne la ligne `documentation : <constat>`",
         "20 au plus",
@@ -1687,7 +1689,7 @@ def test_documentation_md(tmp_path, env_isole):
     assert any(premiere_etiquette in bloc for bloc in blocs[1:])
     assert "à sa première étiquette, le projet complète la ligne de l'état" in plat.lower()
     for ancien in (
-        "trois contrôles",
+        "trois contrôles avertissent",
         "Les trois contrôles",
         "donne les mêmes lignes que la CI",
         "comme `CLAUDE.local.md`, n'est pas compté",
@@ -1880,6 +1882,7 @@ def test_documentation_md_dit_les_avertissements(tmp_path, monkeypatch):
         "#### L'« État » trop long",
         "#### La copie dans le README",
         "#### L'issue ou la PR citée",
+        "#### La mémoire de CLAUDE.md",
     ]
     racine = tmp_path / "racine"
     racine.mkdir()
@@ -1915,14 +1918,37 @@ def test_documentation_md_dit_les_avertissements(tmp_path, monkeypatch):
     for suffixe in suffixes:
         montre = re.sub(r"(?<=et )[2-9]", "<k>", suffixe)
         assert "`" + montre + "`" in plat, suffixe
+    # Les trois constats de la mémoire, tels que le code les écrit, leurs nombres, chemins et
+    # textes remplacés : chacun est dans la section.
+    memoire = tmp_path / "memoire"
+    memoire.mkdir()
+    entete = "@absent.md @~/dehors.md\n"
+    (memoire / "CLAUDE.md").write_bytes((entete + "x" * 22_000).encode("utf-8"))
+    ecrits = [c for c in documentation.avertissements(memoire) if c.startswith("mémoire")]
+    assert len(ecrits) == 3, ecrits
+    total = 22_000 + len(entete)
+    budget = f"mémoire : {total} octets, au-delà du budget de 22000 : CLAUDE.md {total}"
+    assert ecrits[0] == budget, ecrits[0]
+    modeles = [
+        "mémoire : <total> octets, au-delà du budget de 22000 : <chemin> <taille>, …",
+        ecrits[1].replace("absent.md", "<chemin>").replace("CLAUDE.md)", "<fichier>)"),
+        ecrits[2].replace("~/dehors.md", "<texte>").replace("CLAUDE.md)", "<fichier>)"),
+    ]
+    assert modeles == [
+        "mémoire : <total> octets, au-delà du budget de 22000 : <chemin> <taille>, …",
+        "mémoire : import absent : <chemin> (depuis <fichier>)",
+        "mémoire : import hors du dépôt : <texte> (depuis <fichier>)",
+    ], modeles
+    for modele in modeles:
+        assert f"`{modele}`" in plat, modele
     # Les quatre constats de garde viennent du code : chaque contrôle lève.
     def leve(*_):
         raise RuntimeError("essai")
 
-    for nom in ("gabarits_vides", "etat_trop_long", "copies_du_readme", "issues_citees"):
+    for nom in ("gabarits_vides", "etat_trop_long", "copies_du_readme", "issues_citees", "memoire"):
         monkeypatch.setattr(documentation, nom, leve)
     gardes = documentation.avertissements(racine)
-    assert len(gardes) == 4, gardes
+    assert len(gardes) == 5, gardes
     for constat in gardes:
         assert f"`{constat}`" in plat, constat
 
@@ -2468,3 +2494,205 @@ def test_methode_eprouve_le_texte_en_local(rendre, env_isole, tmp_path):
         code, sortie = lancer("Aucun.", MSYS_NO_PATHCONV="1")
         assert code == 1, sortie
         assert ILLISIBLES in sortie, sortie
+
+
+# --- lot 22 : l'essentiel de la méthode, importé à la place de la méthode entière ---
+
+ESSENTIEL = TEMPLATE / "docs/modele/essentiel.md"
+CHANGELOG = RACINE / "CHANGELOG.md"
+
+
+def _plat(texte):
+    """Les blancs repliés en une espace, et aucun guillemet « » : une fin de ligne et l'indentation
+    valent une espace."""
+    return " ".join(texte.replace("«", "").replace("»", "").split())
+
+
+def _section(texte, titre):
+    """Le texte d'une section de niveau 2, jusqu'au titre de niveau 2 suivant ou à la fin."""
+    return texte.split(f"\n## {titre}\n", 1)[1].split("\n## ", 1)[0]
+
+
+def _citations(section):
+    """Les textes entre « et », appariés : une paire dans une autre n'est pas une citation de plus
+    (« L'« État » et le journal » est une seule citation)."""
+    citations, profondeur, debut = [], 0, 0
+    for rang, car in enumerate(section):
+        if car == "«":
+            if profondeur == 0:
+                debut = rang + 1
+            profondeur += 1
+        elif car == "»":
+            profondeur -= 1
+            assert profondeur >= 0, "un » sans «"
+            if profondeur == 0:
+                citations.append(_plat(section[debut:rang]))
+    assert profondeur == 0, "un « jamais fermé"
+    return citations
+
+
+# Un texte en gras qui ouvre un paragraphe ou une puce.
+GRAS_EN_TETE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?\*\*(.+?)\*\*", re.MULTILINE | re.DOTALL)
+
+
+def _titres_de(texte):
+    """Les titres de tous niveaux d'un texte, hors des blocs de code clôturés."""
+    return [_plat(m) for m in re.findall(r"^#{1,6} (.+)$", CLOTURE.sub("", texte), re.MULTILINE)]
+
+
+def test_essentiel_sans_jinja():
+    texte = lire(ESSENTIEL)
+    for syntaxe in ("{{", "{%", "{#"):
+        assert syntaxe not in texte, syntaxe
+    assert not RENVOI_AU_PLAN.search(texte)
+    assert texte.splitlines()[0] == "# L'essentiel de la méthode"
+    assert b"\r" not in ESSENTIEL.read_bytes()
+
+
+def test_essentiel_tient_en_7000_octets():
+    assert len(ESSENTIEL.read_bytes()) <= 7000
+
+
+def test_essentiel_invariants_identiques():
+    """La section « Les invariants communs » de l'essentiel est celle de `methode.md`, au caractère
+    près, jusqu'au titre suivant."""
+    assert _section(lire(ESSENTIEL), "Les invariants communs") == _section(
+        lire(METHODE), "Les invariants communs"
+    )
+
+
+def test_essentiel_sommaire_couvre_la_methode():
+    """« Quand lire quoi » nomme chaque section `##` de `methode.md`, et ne cite que ce qui existe :
+    un titre `##` de `methode.md`, un texte en gras qui ouvre un paragraphe ou une puce de
+    `methode.md`, ou un titre de `documentation.md`."""
+    citations = _citations(_section(lire(ESSENTIEL), "Quand lire quoi"))
+    methode = lire(METHODE)
+    titres = [_plat(ligne[3:]) for ligne in methode.splitlines() if ligne.startswith("## ")]
+    assert titres, "aucune section dans methode.md"
+    for titre in titres:
+        assert titre in citations, f"section sans entrée au sommaire : {titre}"
+    gras = {_plat(m).removesuffix(".") for m in GRAS_EN_TETE.findall(methode)}
+    connus = set(titres) | gras | set(_titres_de(lire(DOCUMENTATION)))
+    for citation in citations:
+        assert citation in connus, f"citation sans section : {citation}"
+
+
+def test_essentiel_regles_sans_porte():
+    section = " ".join(_section(lire(ESSENTIEL), "Ce qu'aucune porte ne garde").split())
+    for fragment in (
+        "core.hooksPath .githooks",
+        "git add",
+        "en français",
+        "mutant",
+        "cas limite",
+        "relancer `texte-pr`",
+        "formateurs",
+        "isolation",
+        "en faveur du modèle",
+        "un seul bloc",
+        ".worktrees",
+        "squash",
+        "Fini",
+    ):
+        assert fragment in section, fragment
+
+
+def test_essentiel_nomme_les_portes():
+    section = " ".join(_section(lire(ESSENTIEL), "Ce que les portes gardent").split())
+    for fragment in (
+        "pre-commit",
+        "commit-msg",
+        "pre-push",
+        "garde de Claude",
+        "--body-file",
+        "texte-pr",
+        "mémoire de `CLAUDE.md`",
+        "refusera",
+        "--no-verify",
+    ):
+        assert fragment in section, fragment
+
+
+def test_methode_dit_l_essentiel():
+    texte = lire(METHODE)
+    plat = " ".join(texte.split())
+    assert (
+        "on ne le modifie pas dans le projet. `CLAUDE.md` n'importe pas ce fichier, mais son "
+        "essentiel, `docs/modele/essentiel.md`, qui dit à quelle étape lire quelle section : "
+        "celui-ci se lit à la demande. Un défaut se corrige dans `modele-projet`"
+    ) in plat
+    (ci,) = [ligne for ligne in texte.splitlines() if ligne.startswith("| CI de base |")]
+    assert (
+        "la mémoire de `CLAUDE.md` (lui, `.claude/CLAUDE.md`, `.claude/rules/` et ce qu'ils "
+        "importent) dans un budget en octets (`scripts/modele/documentation.py --memoire`), qui "
+        "avertit, puis refusera le dépassement"
+    ) in ci
+    (signaux,) = [ligne for ligne in texte.splitlines() if ligne.startswith("| hook Claude `SessionStart`")]
+    assert "une mémoire au-delà du budget, un import absent ou hors du dépôt" in signaux
+    assert "L'étape précède celle de la licence et de la carte de la racine" in plat
+    assert "L'étape précède la dernière" not in plat
+
+
+def test_documentation_dit_la_memoire():
+    texte = lire(DOCUMENTATION)
+    hors_du_code = CLOTURE.sub("", texte)
+    plat = " ".join(texte.split())
+    assert "### La mémoire de CLAUDE.md (avertit en CI)" in hors_du_code.splitlines()
+    sous_section = hors_du_code.split("\n### La mémoire de CLAUDE.md (avertit en CI)\n", 1)[1]
+    sous_section = " ".join(sous_section.split("\n### ", 1)[0].split())
+    for fragment in (
+        "--memoire",
+        "22 000 octets",
+        ".claude/rules/",
+        "CLAUDE.local.md",
+        "refusera",
+    ):
+        assert fragment in sous_section, fragment
+    # Elle suit « La carte de la racine », et précède les avertissements.
+    titres = [ligne for ligne in hors_du_code.splitlines() if ligne.startswith("### ")]
+    assert titres.index("### La mémoire de CLAUDE.md (avertit en CI)") == (
+        titres.index("### La carte de la racine (refuse en CI)") + 1
+    )
+    assert "deux contrôles qui refusent en CI" not in plat
+    assert "trois contrôles en CI" in plat
+    assert "cinq avertissements" in plat
+    assert "Cinq contrôles avertissent" in plat
+    assert "Quatre contrôles avertissent" not in plat
+    assert "aucun ne refuse ; la CI n'en lance aucun, et mesure la mémoire à sa propre étape" in plat
+    assert "`mémoire : non lue (erreur)`" in plat
+    assert (
+        "| `docs/modele/essentiel.md` | guide et référence | une session | le modèle | à chaque lot "
+        "du modèle |"
+    ) in plat
+    assert "## L'« État » et le journal" in texte
+    etat = texte.split("\n## L'« État » et le journal\n", 1)[1].split("\n## ", 1)[0]
+    assert "compte dans le budget de la mémoire" in " ".join(etat.split())
+
+
+def test_m0002_amende_par_le_lot_22():
+    texte = lire(M0002)
+    plat = " ".join(texte.split())
+    amendement = (
+        "- **Amendé** le 2026-11-30, avec le lot 22 : la CI mesure la mémoire de `CLAUDE.md` à une "
+        "étape à elle, la dernière, et avertit au-delà du budget ; elle refusera le dépassement "
+        "à la version suivante du modèle"
+    )
+    assert amendement in plat
+    # En tête, comme les autres amendements : avant la section « Contexte ».
+    assert texte.index("avec le lot 22 : la CI mesure") < texte.index("\n## Contexte\n")
+    assert "(amendement du 2026-11-30)" in plat
+    assert "à l'avant-dernière étape du job `confidentialite` du socle" in plat
+    # La ligne qui disait la documentation « à la dernière étape » est amendée de même.
+    assert "à la dernière étape du job `confidentialite` du socle, déjà" not in plat
+
+
+def test_la_porte_refuse_apres_la_v0_17_0():
+    """À la première entrée du journal des versions qui dépasse la `0.17.0`, la porte de la mémoire
+    refuse le dépassement du budget : le jour de la mise à jour, rien ne refuse."""
+    import documentation
+
+    entrees = re.findall(r"^## \[(\d+)\.(\d+)\.(\d+)\]", lire(CHANGELOG), re.MULTILINE)
+    assert entrees, "aucune entrée dans le journal des versions"
+    premiere = tuple(int(n) for n in entrees[0])
+    if premiere > (0, 17, 0):
+        assert documentation.MEMOIRE_REFUSE is True

@@ -380,3 +380,47 @@ def test_memoire_erreur_avertit(tmp_path, capsys, monkeypatch):
         "documentation : mémoire : non lue (erreur)",
         "::warning title=Mémoire de CLAUDE.md::mémoire : non lue (erreur)",
     ]
+
+
+# --- l'avertissement du démarrage ----------------------------------------------------------------
+
+
+def constats_memoire(racine):
+    return [c for c in d.avertissements(racine) if c.startswith("mémoire :")]
+
+
+def test_avertissement_memoire(tmp_path, monkeypatch):
+    ecrire(tmp_path, "README.md", "# Projet\n")
+    # Sous le budget : rien de la mémoire.
+    ecrire(tmp_path, "CLAUDE.md", remplir(22_000))
+    assert constats_memoire(tmp_path) == []
+    # Un `CLAUDE.md` seul, d'un octet de trop.
+    ecrire(tmp_path, "CLAUDE.md", remplir(22_001))
+    assert constats_memoire(tmp_path) == [
+        "mémoire : 22001 octets, au-delà du budget de 22000 : CLAUDE.md 22001"
+    ]
+    # Un import absent, sous le budget.
+    ecrire(tmp_path, "CLAUDE.md", "@docs/x.md\n")
+    assert constats_memoire(tmp_path) == ["mémoire : import absent : docs/x.md (depuis CLAUDE.md)"]
+    # Un import hors du dépôt.
+    ecrire(tmp_path, "CLAUDE.md", "@~/x.md\n")
+    assert constats_memoire(tmp_path) == [
+        "mémoire : import hors du dépôt : ~/x.md (depuis CLAUDE.md)"
+    ]
+    # Sans `CLAUDE.md`, aucun constat de mémoire : la carte le refuse déjà.
+    (tmp_path / "CLAUDE.md").unlink()
+    assert constats_memoire(tmp_path) == []
+
+
+def test_avertissement_memoire_en_erreur(tmp_path, monkeypatch):
+    ecrire(tmp_path, "CLAUDE.md", "# C\n\n## État\n\nUne ligne.\n" + "\n".join(f"l{i}" for i in range(50)))
+
+    def explose(*_):
+        raise RuntimeError("boum")
+
+    monkeypatch.setattr(d, "memoire", explose)
+    constats = d.avertissements(tmp_path)
+    assert "mémoire : non lue (erreur)" in constats
+    assert constats.count("mémoire : non lue (erreur)") == 1
+    # Les autres avertissements restent : l'« État » de plus de 40 lignes.
+    assert any(c.startswith("CLAUDE.md : « État »") for c in constats), constats

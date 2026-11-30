@@ -26,9 +26,9 @@ def titres(texte, niveau):
     return re.findall(rf"^{'#' * niveau} (.+)$", texte, flags=re.MULTILINE)
 
 
-def test_claude_md_importe_la_methode(rendre):
+def test_claude_md_importe_l_essentiel(rendre):
     texte = lire(rendre(), "CLAUDE.md")
-    assert texte.splitlines()[0] == "@docs/modele/methode.md"
+    assert texte.splitlines()[0] == "@docs/modele/essentiel.md"
     assert "# essai" in texte
     assert "Projet d'essai" in texte
     assert titres(texte, 2) == [
@@ -38,6 +38,15 @@ def test_claude_md_importe_la_methode(rendre):
         "Invariants — ne jamais violer",
     ]
     assert "## Exploitation" not in texte
+    assert "Les invariants communs sont dans `docs/modele/essentiel.md`." in texte
+    assert "docs/modele/methode.md" not in texte
+    # La variante données importe l'essentiel aussi, et dit où est la méthode complète.
+    donnees = lire(rendre(nom="essai-donnees", cible="donnees"), "CLAUDE.md")
+    assert donnees.splitlines()[0] == "@docs/modele/essentiel.md"
+    assert (
+        "L'essentiel de la méthode, importé : `docs/modele/essentiel.md` ; la méthode complète : "
+        "`docs/modele/methode.md`."
+    ) in donnees
 
 
 # « Ce qui fait foi » cite ses chemins par des liens, jamais entre accents graves : la carte de la
@@ -61,11 +70,15 @@ def test_claude_md_etat_au_present(rendre):
     rendu = rendre()
     texte = lire(rendu, "CLAUDE.md")
     section = texte.split("## État\n", 1)[1].split("\n## ", 1)[0]
+    assert "au présent" in section
     assert (
         "*Où en est le projet, au présent : l'étape en cours, la dernière chose faite, la "
-        "prochaine. Quarante lignes au plus : le passé va aux publications, ou au journal des "
-        "versions (`docs/modele/documentation.md`, « L'« État » et le journal »).*"
+        "prochaine. Quarante lignes au plus, et l'« État » compte dans le budget de la mémoire. "
+        "L'histoire d'un lot clos va dans `docs/`, ou au journal des versions "
+        "(`docs/modele/documentation.md`, « L'« État » et le journal »).*"
     ) in section
+    assert "compte dans le budget de la mémoire" in section
+    assert "L'histoire d'un lot clos va dans `docs/`" in section
     assert "À tenir à jour à chaque fusion" not in texte
     documentation = lire(rendu, "docs/modele/documentation.md")
     assert "\n## L'« État » et le journal\n" in documentation

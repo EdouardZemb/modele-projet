@@ -1112,7 +1112,15 @@ def test_sops_a_le_meme_epinglage_dans_l_epreuve_et_dans_le_job_tests():
 
 def test_claude_md_du_depot_modele():
     premiere = (RACINE / "CLAUDE.md").read_text(encoding="utf-8").splitlines()[0]
-    assert premiere == "@template/docs/modele/methode.md"
+    assert premiere == "@template/docs/modele/essentiel.md"
+    texte = (RACINE / "CLAUDE.md").read_text(encoding="utf-8")
+    # L'invariant 4 étend la règle de Jinja à l'essentiel ; « Ce qui fait foi » le dit à côté de
+    # la méthode.
+    (quatre,) = re.findall(r"^4\. (.*?)(?=^\d+\. |\Z)", texte, re.MULTILINE | re.DOTALL)
+    assert "essentiel.md" in " ".join(quatre.split())
+    foi = texte.split("\n## Ce qui fait foi\n", 1)[1].split("\n## ", 1)[0]
+    assert "template/docs/modele/essentiel.md" in foi
+    assert "template/docs/modele/methode.md" in foi
 
 
 def _commandes_de_claude_md():
@@ -1439,6 +1447,27 @@ def test_changelog_lie():
     assert "CHANGELOG.md" in cibles, cibles
 
 
+def test_memoire_du_depot_modele(env_isole):
+    """La mémoire du modèle tient dans le budget, lancée comme en CI, depuis la racine : une seule
+    ligne, celle du total, et le code 0. L'essentiel en fait partie ; la méthode complète, non."""
+    env = {cle: v for cle, v in env_isole().items() if cle != "GITHUB_ACTIONS"}
+    r = subprocess.run(
+        [sys.executable, "-B", str(RACINE / "template/scripts/modele/documentation.py"), "--memoire"],
+        cwd=RACINE,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    (total,) = r.stdout.splitlines()
+    assert total.startswith("documentation : mémoire : "), total
+    assert ", budget 22000 : CLAUDE.md " in total, total
+    assert "template/docs/modele/essentiel.md" in total, total
+    assert "template/docs/modele/methode.md" not in total, total
+
+
 def test_avertissements_du_depot_modele():
     """Le démarrage d'une session du modèle ne montre aucun avertissement de la documentation :
     son « État » tient en 40 lignes non vides et le README ne copie rien qui se périme."""
@@ -1717,7 +1746,8 @@ def test_liste_d_alignement():
     for fragment in (
         "copier copy --defaults --vcs-ref",
         "git diff --name-only",
-        "@docs/modele/methode.md",
+        "@docs/modele/essentiel.md",
+        "--memoire",
         # lot 14 : le README à la forme de sa variante, et la licence d'un dépôt de code
         "docs/modele/documentation.md",
         "`LICENSE`",

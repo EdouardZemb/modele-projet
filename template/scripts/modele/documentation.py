@@ -1,7 +1,7 @@
 """La documentation de la racine : la licence et la carte, deux contrôles qui refusent en CI, la
-mémoire de `CLAUDE.md`, un troisième contrôle de la CI, qui avertit, et quatre avertissements au
-démarrage d'une session : le gabarit resté vide, l'« État » trop long, la copie dans le README et
-l'issue citée.
+mémoire de `CLAUDE.md`, un troisième contrôle de la CI, qui avertit, et cinq avertissements au
+démarrage d'une session : le gabarit resté vide, l'« État » trop long, la copie dans le README,
+l'issue citée et la mémoire de `CLAUDE.md`.
 
 La licence. En nature `code`, `LICENSE` doit être présent à la racine, sous ce nom exact, et non
 vide, et, à la racine d'un dépôt git, suivi par git, comme dans le commit que lit la CI : un
@@ -39,7 +39,7 @@ règles ; les fichiers d'ADR (sous `docs/decisions/` ou `docs/adr/`, sauf leur `
 deux premières, et leur dossier relève de la troisième. Les constats suivent l'ordre des liens, un
 par chemin. Rien à signaler ne donne rien, sauf un README qui ne lie aucun document du dépôt, ou
 pas de README. Ce contrôle ne refuse jamais et ne lance aucun sous-processus : `signaux.py` le
-lance au `SessionStart`, jamais la CI. Les trois suivants non plus.
+lance au `SessionStart`, jamais la CI. Les quatre suivants non plus.
 
 L'« État » trop long. Dans `CLAUDE.md`, les sections « État » de niveau 2 (titre sans égard à la
 casse), jusqu'au titre suivant de même niveau ou d'un niveau supérieur, ont plus de 40 lignes non
@@ -122,6 +122,13 @@ fichier texte sous Windows est lu comme un fichier ordinaire. Un départ lié (u
 `.claude/CLAUDE.md` ou une règle de `.claude/rules/` qui est un lien symbolique ou une jonction)
 est ignoré, sans constat, alors que Claude Code le charge : un `CLAUDE.md` lié donne « CLAUDE.md
 absent ». Une erreur inattendue de la porte donne « mémoire : non lue (erreur) », et le code 0.
+
+Le démarrage d'une session lance la même lecture, sans sous-processus, comme le cinquième
+avertissement (`avertissement_memoire`), après l'issue citée. Il ne dit rien sous le budget, sans
+import à signaler et sans `CLAUDE.md`. Sinon, un constat par sorte, et un par import : `mémoire :
+<total> octets, au-delà du budget de <budget> : <chemin> <taille>, …`, `mémoire : import absent :
+<chemin> (depuis <fichier>)`, `mémoire : import hors du dépôt : <texte> (depuis <fichier>)`. Son
+erreur donne `mémoire : non lue (erreur)`, à sa place.
 
 Ce qui est un lien : un lien en ligne, `[…](cible)` ou `![…](cible)`, avec un titre ou des
 chevrons, son texte sur plusieurs lignes ou entre crochets au besoin, une image cliquable donnant
@@ -215,7 +222,7 @@ Usage : documentation.py [--racine DOSSIER] [--avertissements | --gabarits-vides
         racine du dépôt. --racine change les fichiers lus, pas la nature : hors CI, c'est
         celle du `reglages.py` voisin du script ; en CI, celle de la branche par défaut, lue dans
         le dossier courant.
-        --avertissements lance les quatre avertissements, et imprime un constat par ligne ;
+        --avertissements lance les cinq avertissements, et imprime un constat par ligne ;
         --gabarits-vides en est le synonyme ;
         --memoire lance la mémoire de CLAUDE.md : ses lignes, puis, sous GitHub Actions
         (`GITHUB_ACTIONS` vaut `true`), une annotation `::warning` par constat ; elle est
@@ -921,8 +928,8 @@ def issues_citees(racine: Path) -> list[str]:
 
 def avertissements(racine: Path) -> list[str]:
     """Les avertissements de la documentation : le gabarit resté vide, l'« État » trop long, la
-    copie dans le README, l'issue citée, dans cet ordre. Chaque contrôle est gardé : une erreur
-    donne sa ligne « non lu(e) (erreur) » à sa place, et à elle seule."""
+    copie dans le README, l'issue citée, la mémoire de `CLAUDE.md`, dans cet ordre. Chaque contrôle
+    est gardé : une erreur donne sa ligne « non lu(e) (erreur) » à sa place, et à elle seule."""
     constats: list[str] = []
     # Les noms se lisent à l'appel, jamais dans une liste faite à l'import.
     for controle, erreur in (
@@ -930,6 +937,7 @@ def avertissements(racine: Path) -> list[str]:
         (lambda: etat_trop_long(racine), "« État » : non lu (erreur)"),
         (lambda: copies_du_readme(racine), "copie dans le README : non lue (erreur)"),
         (lambda: issues_citees(racine), "issue citée : non lue (erreur)"),
+        (lambda: avertissement_memoire(racine), "mémoire : non lue (erreur)"),
     ):
         try:
             constats.extend(controle())
@@ -1168,6 +1176,31 @@ def controle_memoire(racine: Path) -> tuple[list[str], bool]:
     refuse déjà)."""
     lignes, _, refus = _controle_memoire(racine)
     return lignes, refus
+
+
+def avertissement_memoire(racine: Path) -> list[str]:
+    """Les constats de la mémoire que lit le démarrage d'une session : le budget franchi, un import
+    absent, un import hors du dépôt, dans cet ordre, un constat par sorte et par cas. Rien sous le
+    budget et sans import à signaler, ni sans `CLAUDE.md` (la carte le refuse déjà). Ils n'ont pas
+    la forme des lignes de `--memoire` : le total y porte le budget franchi."""
+    m = memoire(lecteur(racine), departs_du_disque(racine))
+    if MEMOIRE not in [chemin for chemin, _ in m.fichiers]:
+        return []
+    constats: list[str] = []
+    if m.total > BUDGET_MEMOIRE:
+        detail = ", ".join(f"{_affichable(c)} {t}" for c, t in m.fichiers)
+        constats.append(
+            f"mémoire : {m.total} octets, au-delà du budget de {BUDGET_MEMOIRE} : {detail}"
+        )
+    constats += [
+        f"mémoire : import absent : {_affichable(c)} (depuis {_affichable(depuis)})"
+        for c, depuis in m.absents
+    ]
+    constats += [
+        f"mémoire : import hors du dépôt : {_affichable(t[:100])} (depuis {_affichable(depuis)})"
+        for t, depuis in m.dehors
+    ]
+    return constats
 
 
 def _annotation(constats: list[str]) -> str:

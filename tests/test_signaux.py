@@ -538,6 +538,16 @@ def test_main_affiche_les_avertissements(tmp_path, monkeypatch, capsys):
     assert texte.endswith("\ndocumentation :\n- a : b\n- c : d"), texte
 
 
+def test_main_affiche_la_memoire_au_dela_du_budget(tmp_path):
+    """Un rendu dont la mémoire franchit le budget donne, sous `documentation :`, sa ligne."""
+    (tmp_path / "CLAUDE.md").write_bytes(b"x" * 22_001)
+    constats = VRAIE_DOCUMENTATION(str(tmp_path))
+    memoire = ["mémoire : 22001 octets, au-delà du budget de 22000 : CLAUDE.md 22001"]
+    assert [c for c in constats if c.startswith("mémoire")] == memoire
+    texte = signaux.composer("main", *RIEN, MAINTENANT, documentation=memoire)
+    assert texte == RIEN_DE_ROUGE + "\ndocumentation : " + memoire[0]
+
+
 def test_import_de_documentation_en_echec(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(signaux, "_documentation", VRAIE_DOCUMENTATION)
     monkeypatch.setitem(sys.modules, "documentation", None)
