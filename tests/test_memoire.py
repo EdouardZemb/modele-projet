@@ -243,6 +243,20 @@ def test_memoire_jonction(tmp_path):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="une jonction n'existe que sous Windows")
+def test_departs_jonction_sous_les_regles(tmp_path):
+    """Un dossier lié sous `.claude/rules/` n'est pas parcouru : ses `.md` ne sont pas des départs."""
+    import _winapi
+
+    ecrire(tmp_path, "cible/x.md", f"{MARQUEUR}\n")
+    ecrire(tmp_path, ".claude/rules/propre.md", "# Règle\n")
+    try:
+        _winapi.CreateJunction(str(tmp_path / "cible"), str(tmp_path / ".claude/rules/j"))
+    except OSError:
+        pytest.skip("la jonction ne se crée pas ici")
+    assert d.departs_du_disque(tmp_path) == ["CLAUDE.md", ".claude/rules/propre.md"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="une jonction n'existe que sous Windows")
 def test_memoire_jonction_vers_l_interieur(tmp_path):
     """Un segment lié n'est jamais suivi, même vers un dossier de la racine : le contrôle des
     segments tient seul, sans le chemin réel."""
@@ -389,7 +403,7 @@ def constats_memoire(racine):
     return [c for c in d.avertissements(racine) if c.startswith("mémoire :")]
 
 
-def test_avertissement_memoire(tmp_path, monkeypatch):
+def test_avertissement_memoire(tmp_path):
     ecrire(tmp_path, "README.md", "# Projet\n")
     # Sous le budget : rien de la mémoire.
     ecrire(tmp_path, "CLAUDE.md", remplir(22_000))
