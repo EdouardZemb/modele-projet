@@ -20,13 +20,13 @@ chaque agent chargent avant d'avoir rien fait (PR #169 et #170). Le plan est acc
   sans Jinja, de 7 000 octets au plus : les invariants communs, copiés au caractère près de
   `methode.md` ; ce qu'aucune porte ne garde ; les portes, chacune nommée ; et, pour chaque étape
   d'un lot, la section de `methode.md` à lire avant. Le gabarit de `CLAUDE.md` l'importe en première
-  ligne à la place de la méthode entière, qui reste au même chemin et se lit à la demande ; son «
-  État » décrit le présent et compte dans le budget, l'histoire d'un lot clos allant dans `docs/` ou
-  au journal des versions. Le plan a fait l'inventaire des règles de `methode.md`, règle par règle :
-  chacune est gardée par une porte, dite par l'essentiel, ou une étape du pilote dont l'essentiel
-  nomme la section. Des tests gardent le plafond, les invariants, et un sommaire qui couvre chaque
-  section de `methode.md` sans citer un titre qui n'existe pas. Le `CLAUDE.md` du modèle importe
-  l'essentiel.
+  ligne à la place de la méthode entière, qui reste au même chemin et se lit à la demande ; son
+  « État » décrit le présent et compte dans le budget, l'histoire d'un lot clos allant dans `docs/`
+  ou au journal des versions. Le plan a fait l'inventaire des règles de `methode.md`, règle par
+  règle : chacune est gardée par une porte, dite par l'essentiel, ou une étape du pilote dont
+  l'essentiel nomme la section. Des tests gardent le plafond, les invariants, et un sommaire qui
+  couvre chaque section de `methode.md` sans citer un titre qui n'existe pas. Le `CLAUDE.md` du
+  modèle importe l'essentiel.
 - **La porte de la mémoire** (#169). `scripts/modele/documentation.py --memoire` compte en octets
   `CLAUDE.md`, `.claude/CLAUDE.md`, les règles de `.claude/rules/` et chaque fichier qu'ils
   importent par une ligne `@chemin`, imports d'imports compris, chacun une fois, contre un budget de
