@@ -9,6 +9,59 @@ publication disent ce que reçoit un projet ; le présent est dans l'« État »
 entrée vient de l'« État », tel qu'il était écrit, et ses phrases au présent gardent la date de
 leur lot ; depuis la `v0.15.0`, les paragraphes s'écrivent directement ici, sous leur version.
 
+## [0.17.0] — 2026-11-30
+
+Lot 22 fait le 30/11/2026 : le ticket d'entrée d'une session et d'un agent (#168), pour la
+`v0.17.0`. Il est le deuxième lot du design du 29/11/2026 sur la consommation de l'abonnement
+Claude, qui vit hors du dépôt avec sa mini-spec et ses mesures : réduire ce que chaque session et
+chaque agent chargent avant d'avoir rien fait (PR #169 et #170). Le plan est accepté par Edouard le
+30/11, avec les défauts de ses neuf questions.
+- **L'essentiel de la méthode** (#169). `template/docs/modele/essentiel.md`, un fichier géré neuf,
+  sans Jinja, de 7 000 octets au plus : les invariants communs, copiés au caractère près de
+  `methode.md` ; ce qu'aucune porte ne garde ; les portes, chacune nommée ; et, pour chaque étape
+  d'un lot, la section de `methode.md` à lire avant. Le gabarit de `CLAUDE.md` l'importe en première
+  ligne à la place de la méthode entière, qui reste au même chemin et se lit à la demande ; son
+  « État » décrit le présent et compte dans le budget, l'histoire d'un lot clos allant dans `docs/`
+  ou au journal des versions. Le plan a fait l'inventaire des règles de `methode.md`, règle par
+  règle : chacune est gardée par une porte, dite par l'essentiel, ou une étape du pilote dont
+  l'essentiel nomme la section. Des tests gardent le plafond, les invariants, et un sommaire qui
+  couvre chaque section de `methode.md` sans citer un titre qui n'existe pas. Le `CLAUDE.md` du
+  modèle importe l'essentiel.
+- **La porte de la mémoire** (#169). `scripts/modele/documentation.py --memoire` compte en octets
+  `CLAUDE.md`, `.claude/CLAUDE.md`, les règles de `.claude/rules/` et chaque fichier qu'ils
+  importent par une ligne `@chemin`, imports d'imports compris, chacun une fois, contre un budget de
+  22 000 octets, franchi au sens strict. Elle lit les imports comme Claude Code 2.1.332, d'après son
+  code : hors des blocs de code, du code en ligne et des commentaires, le chemin coupé à son `#` et
+  relatif au fichier qui importe. Elle compte au moins ce qu'il charge, sauf des formes rares écrites
+  dans `documentation.md`. Elle ne lit rien hors de la racine (`~`, chemin absolu, `..`, deux-points,
+  lien symbolique, jonction), juge la casse sur la liste du dossier, sous Windows comme sous Linux, et
+  ne lit qu'un fichier ordinaire. La sortie nomme chaque fichier et sa taille, jamais son contenu. Un
+  import absent ou hors du dépôt avertit sans refuser. C'est la dernière étape du job
+  `confidentialite` du socle et de la CI du modèle : dans cette version, elle avertit (annotation,
+  code 0) ; un test exige qu'elle refuse le dépassement du budget dès que ce journal dépasse
+  `0.17.0`. Le hook `SessionStart` gagne un cinquième avertissement : une mémoire au-delà du budget,
+  un import absent ou hors du dépôt.
+- **La transition.** Le `CLAUDE.md` d'un projet est semé : `copier update` ne touche pas sa première
+  ligne. À sa mise à jour, un projet reçoit l'essentiel et la porte ; tant que sa première ligne
+  importe la méthode entière, sa CI avertit et reste verte. Il change sa première ligne et passe sous
+  le budget dans sa PR de mise à jour ou la suivante.
+- **Le poste** (#169, #170). `poste/releve.py` dit, projet par projet, la mémoire telle qu'elle est
+  et telle qu'elle sera après la mise à jour, première ligne changée, à la casse près comme la
+  porte : une information, qui ne rend pas le code 1. `poste/consommation.py` lit le modèle demandé
+  aux agents de workflow dans leurs métadonnées (`agent-<id>.meta.json`), et rend une section par
+  modèle demandé ; son cache passe à la version 3.
+- **La dissection du socle et la mesure de l'effet**, sur le poste, hors du dépôt : le contexte de
+  départ d'un agent dans six variantes du socle, puis le premier tour des agents d'un projet
+  d'essai, avant et après l'essentiel. Leurs chiffres restent hors du modèle ; leurs conclusions
+  vont aux pistes : le type d'agent est le levier le plus fort du socle, pour le lot des agents ;
+  les compétences des plugins et la mémoire globale du poste relèvent du poste, hors du modèle.
+- **Les corrections de la revue finale** (#170) : le relevé à la casse près, des tests qui
+  manquaient, deux entrées du sommaire, des textes précisés.
+- **Deux écarts à la spec**, accordés par Edouard le 30/11 avec le plan et déclarés dans #169 : la
+  porte compte aussi `.claude/CLAUDE.md` et `.claude/rules/` ; l'histoire d'un lot clos va dans
+  `docs/` ou au journal des versions. Un troisième, déclaré dans la PR de clôture : l'effet sur un
+  projet réel se mesure après l'étiquette et sa mise à jour, hors du lot.
+
 ## [0.16.0] — 2026-11-29
 
 Lot 21 fait le 29/11/2026 : mesurer la consommation des sessions Claude Code du poste (#164), pour
@@ -1081,6 +1134,7 @@ Lot 1 fait le 17/10/2026 : le socle (cible `aucune`), étiqueté `v0.1.1`. Lot 6
 
 Aucun paragraphe de l'« État » : ses notes sont dans sa publication.
 
+[0.17.0]: https://github.com/EdouardZemb/modele-projet/releases/tag/v0.17.0
 [0.16.0]: https://github.com/EdouardZemb/modele-projet/releases/tag/v0.16.0
 [0.15.0]: https://github.com/EdouardZemb/modele-projet/releases/tag/v0.15.0
 [0.14.0]: https://github.com/EdouardZemb/modele-projet/releases/tag/v0.14.0

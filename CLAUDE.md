@@ -7,18 +7,19 @@ garde-fous qu'il distribue : hooks git, garde de Claude, CI, règle de protectio
 
 ## État
 
-Version en service : `v0.15.0`, publiée le 28/11/2026, arrivée le même jour dans les huit
-projets, chacun par sa session. Aucun lot en cours : le lot 21, mesurer la consommation des
-sessions Claude Code du poste (#164), est clos, et la `v0.16.0` est à étiqueter, sur l'accord
-d'Edouard. Elle ne change rien sous `template/` : les projets ne reçoivent rien, et aucun message
-ne part vers eux.
+Version en service : `v0.16.0`, publiée le 29/11/2026 ; les huit projets sont en `v0.15.0`, la
+`v0.16.0` ne changeant rien sous `template/`. Aucun lot en cours : le lot 22, le ticket d'entrée
+d'une session et d'un agent (#168), est clos, et la `v0.17.0` est à étiqueter, sur l'accord
+d'Edouard. Elle apporte aux projets l'essentiel de la méthode (`docs/modele/essentiel.md`),
+importé à la place de la méthode entière, et la porte de la mémoire de `CLAUDE.md`, qui avertit
+au-delà de 22 000 octets et refusera le dépassement à la version suivante (#171).
 
-`poste/` porte, à côté du script de création (`Nouveau-Projet.ps1`, avec son test) et du relevé
-des projets (`releve.py`), la mesure de la consommation des sessions Claude Code du poste
-(`consommation.py`) : elle lit les sessions en lecture seule et rend un rapport et des alertes
-(voir « Commandes ») ; ses rapports restent sur le poste, hors du modèle.
+`poste/` porte le script de création (`Nouveau-Projet.ps1`, avec son test), le relevé des projets
+(`releve.py`), qui dit aussi la mémoire de chaque projet avant et après sa mise à jour, et la
+mesure de la consommation des sessions Claude Code du poste (`consommation.py`) : ses rapports
+restent sur le poste, hors du modèle (voir « Commandes »).
 
-Les projets nés du modèle, d'après le relevé du 29/11/2026 :
+Les projets nés du modèle, d'après le relevé du 30/11/2026 :
 
 | Projet | Version | Cible | Nature |
 |---|---|---|---|
@@ -36,20 +37,20 @@ L'histoire du modèle, lot par lot et version par version, est dans
 version, en tête, avec celui des versions des projets quand il vient ; l'entrée porte la date de
 la clôture, puisque l'étiquette suit la fusion (les 22 premières, celle de leur étiquette).
 L'« État » se réécrit au présent, en 40 lignes non vides au plus, que le démarrage d'une session
-tient.
+tient, et compte dans le budget de la mémoire.
 
 Prochain, au choix d'Edouard :
-- les trois lots suivants du design du 29/11/2026 sur la consommation, hors du dépôt, chacun
-  mesuré par `poste/consommation.py` avant et après : le ticket d'entrée (l'essentiel de la
-  méthode, la porte du budget, la dissection du socle), les agents (les types, le garde, la règle
-  du brief), le déterministe (`attendre_ci.py`, puis la boucle du registre) ;
-- le lot 3 (la cible `statique`) ;
-- le lot 5 (`partition` aligné en cible `aucune`) ;
-- le lot 7 (`creche-planner` aligné en cible `aucune`) ;
+- après l'étiquette, la mise à jour des huit projets vers la `v0.17.0`, chacun par sa session, sa
+  première ligne changée et sa mémoire sous le budget, puis l'effet mesuré sur l'un d'eux ;
+- l'issue « La porte de la mémoire refuse » (#171), avant la version suivante ;
+- les deux lots suivants du design du 29/11/2026 sur la consommation, hors du dépôt, mesurés par
+  `poste/consommation.py` avant et après : les agents (les types aux outils restreints, que désigne
+  la dissection du lot 22, le garde, la règle du brief), le déterministe (`attendre_ci.py`) ;
+- le lot 3 (la cible `statique`), le lot 5 (`partition`) et le lot 7 (`creche-planner`), ces deux
+  derniers alignés en cible `aucune` ;
 - le workflow `publier`, qui ferait publier Edouard depuis son téléphone : sa piste a pour
   déclencheur un lot choisi par Edouard ;
-- un lot sur les motifs des constats que les portes laissent ouverts : la piste « Les constats
-  que les portes laissent ouverts ».
+- un lot sur les motifs des constats que les portes laissent ouverts (la piste du même nom).
 
 Le cadrage est dans `docs/cadrage.md` ; ce que les lots ont appris, dans `docs/registre.md`.
 
@@ -153,8 +154,8 @@ Le cadrage est dans `docs/cadrage.md` ; ce que les lots ont appris, dans `docs/r
   n'importe quel dossier, sous Git Bash, comme le relevé : sous PowerShell 5.1, une redirection
   réencode la sortie en UTF-16. Le rapport donne le poids par rôle (session principale, agent), par
   projet, par modèle et par taille de contexte du tour, le premier tour des agents, les lancements
-  d'agents, les outils et le premier mot des commandes, et les sessions les plus lourdes, puis les
-  alertes, chacune à son seuil réglable (`--help`). Le poids est une approximation, dont les
+  d'agents, le modèle demandé aux agents de workflow, les outils et le premier mot des commandes,
+  et les sessions les plus lourdes, puis les alertes, chacune à son seuil réglable (`--help`). Le poids est une approximation, dont les
   coefficients se règlent par option. L'outil ne lit que des compteurs et des noms, et n'affiche
   jamais le contenu d'un message. Il rend 0 sans alerte, 1 avec, 64 pour une erreur d'usage. Son
   cache, hors de tout dépôt, ne relit que les fichiers qui ont changé. Ses rapports restent sur le
