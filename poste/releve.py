@@ -40,6 +40,17 @@ fusion). « La tête » est le commit `HEAD` du clone, extrait comme une autre v
   (rendu) ». Sinon, le blob du projet se compare, par son SHA, à celui du modèle à la version du
   projet : « identique », « modifié dans le projet » (à lire), « absent du projet », ou « nouveau
   dans le modèle ». Les autres fichiers gérés, comme le gabarit de PR, ne sont pas comparés.
+- La mémoire : celle de `CLAUDE.md` du projet sur sa branche par défaut, par `memoire` de
+  `documentation.py` (ses départs tirés de l'arbre), lue blob par blob, puis la même après sa mise
+  à jour : la ligne `@docs/modele/methode.md` de `CLAUDE.md` y devient
+  `@docs/modele/essentiel.md`, et un chemin sous `docs/modele/` se lit dans la tête du clone.
+  Les lignes : `mémoire : <total> octets, budget 22000[, au-delà] : <chemin> <taille>, …`,
+  `mémoire après la mise à jour : …` de même, puis une ligne par import absent (`import absent :
+  <chemin>`) ou hors du dépôt, sans son texte ; sans `CLAUDE.md`, la seule ligne
+  `mémoire : CLAUDE.md absent`. Ce sont des informations : elles ne rendent jamais le code 1,
+  mais un blob illisible rend le projet « non relevé ». Le contenu d'un fichier ne sort jamais.
+  Limite : un lien symbolique de l'arbre (blob de mode 120000) se lit comme le texte de sa cible ;
+  le disque, lui, le refuse.
 
 Les scripts d'une version s'extraient une fois, fichier par fichier (`git ls-tree`, puis
 `git show <version>:<chemin>`) : les seuls `*.py` de `template/scripts/modele/`, jamais un
@@ -568,6 +579,7 @@ class _Releve:
         self._textes(nom, depot_api, ancienne, tete)
         self._regle(nom, depot_api, branche, bool(depot.get("private")))
         self._fichiers_geres(nom, arbre, reponses, sha, version)
+        self._memoire(nom, depot_api, arbre)
         return True
 
     # --- les rubriques ---
@@ -842,6 +854,62 @@ class _Releve:
             self._dire(nom, "fichiers gérés", f"aucun changé depuis {depuis}")
         for rendu, verdict in sorted(verdicts):
             self._dire(nom, "fichiers gérés", self._nom(rendu), verdict)
+
+    def _memoire(self, nom: str, depot_api: str, arbre: dict) -> None:
+        """La mémoire du projet sur sa branche par défaut, puis après sa mise à jour, par
+        `memoire` de `documentation.py` : seuls des chemins, des tailles et des comptes. Une
+        information, jamais une cause du code 1."""
+        doc = self.doc
+        casses = {}
+        for chemin in sorted(arbre):
+            casses.setdefault(chemin.casefold(), chemin)
+        if doc.MEMOIRE.casefold() not in casses:
+            self._dire(nom, "mémoire", "CLAUDE.md absent")
+            return
+        lus: dict[str, bytes] = {}
+
+        def du_projet(chemin: str) -> bytes | None:
+            # la casse près, comme le disque de Windows ; un segment qui finit par un point ou une
+            # espace est absent, comme dans `lecteur`
+            if any(s.endswith((".", " ")) for s in chemin.split("/")):
+                return None
+            vrai = casses.get(chemin.casefold())
+            if vrai is None:
+                return None
+            if vrai not in lus:
+                octets = _octets(self._api("mémoire", nom, f"{depot_api}/git/blobs/{arbre[vrai]}"))
+                if octets is None:
+                    raise _NonReleve("mémoire", "réponse illisible")
+                lus[vrai] = octets
+            return lus[vrai]
+
+        def apres(chemin: str) -> bytes | None:
+            if chemin.startswith("docs/modele/"):
+                r = _git(self.clone, "show", f"HEAD:template/{chemin}")
+                return r.stdout if r.returncode == 0 else None
+            octets = du_projet(chemin)
+            if octets is not None and chemin == doc.MEMOIRE:
+                lignes = octets.split(b"\n")
+                for i, ligne in enumerate(lignes):
+                    if ligne.removesuffix(b"\r") == b"@docs/modele/methode.md":
+                        lignes[i] = ligne.replace(b"methode", b"essentiel")
+                octets = b"\n".join(lignes)
+            return octets
+
+        departs = doc.departs(list(arbre))
+        etats = (
+            ("mémoire", doc.memoire(du_projet, departs)),
+            ("mémoire après la mise à jour", doc.memoire(apres, departs)),
+        )
+        for rubrique, m in etats:
+            au_dela = ", au-delà" if m.total > doc.BUDGET_MEMOIRE else ""
+            detail = ", ".join(f"{self._nom(c)} {t}" for c, t in m.fichiers)
+            self._dire(nom, rubrique, f"{m.total} octets, budget {doc.BUDGET_MEMOIRE}{au_dela}", detail)
+        for rubrique, m in etats:
+            for chemin, _ in m.absents:
+                self._dire(nom, rubrique, "import absent", self._nom(chemin))
+            for _ in m.dehors:
+                self._dire(nom, rubrique, "import hors du dépôt")
 
 
 class _Erreur(_NonReleve):

@@ -106,6 +106,12 @@ def test_scripts_sous_python_isole(rendre, env_isole, tmp_path):
     r = isole(rendu, env, "documentation.py")
     exiger("documentation.py", r, 0, ["licence : non exigée (nature donnees)"], ["Traceback"])
 
+    # `--memoire` ne lit ni la nature ni un voisin : sous `-I`, il rend 0 sur un rendu, sans
+    # `GITHUB_ACTIONS` (la CI le pose, et l'annotation s'ajouterait à la sortie).
+    env_memoire = {k: v for k, v in env.items() if k != "GITHUB_ACTIONS"}
+    r = isole(rendu, env_memoire, "documentation.py", "--memoire")
+    exiger("documentation.py --memoire", r, 0, ["mémoire : "], ["Traceback", "::warning"])
+
     r = isole(rendu, env, "verifier_secrets.py")
     exiger("verifier_secrets.py", r, 0)
     if r.stdout.strip() != verifier_secrets.MESSAGE_DONNEES:

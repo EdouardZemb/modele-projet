@@ -399,12 +399,14 @@ def test_la_porte_recoit_la_visibilite_et_la_branche_par_defaut(rendre):
 
 
 def test_etape_de_la_documentation(rendre):
-    """La licence et la carte de la racine : la dernière étape du job `confidentialite`, pour qu'un
-    refus n'arrête pas le contrôle du garde, avec la visibilité et la branche par défaut que lit la
-    nature. Le job garde son seul `setup-python`. L'étape entière : un `continue-on-error` ou un
+    """La licence et la carte de la racine : l'avant-dernière étape du job `confidentialite`, juste
+    avant la mémoire, pour qu'un refus n'arrête pas le contrôle du garde, avec la visibilité et la
+    branche par défaut que lit la nature. La mémoire passe après elle : un refus de la licence ou
+    de la carte la saute, la CI étant déjà rouge, et elle n'a rien à cacher à une étape qui la
+    suivrait. Le job garde son seul `setup-python`. L'étape entière : un `continue-on-error` ou un
     `if:` ferait taire le refus."""
     etapes = charger(rendre(), SOCLE)["jobs"]["confidentialite"]["steps"]
-    assert etapes[-1] == {
+    assert etapes[-2] == {
         "name": "La documentation de la racine (licence, carte)",
         "env": {
             "DEPOT_PRIVE": "${{ github.event.repository.private }}",
@@ -413,6 +415,17 @@ def test_etape_de_la_documentation(rendre):
         "run": "python scripts/modele/documentation.py",
     }
     assert sum("setup-python" in e.get("uses", "") for e in etapes) == 1
+
+
+def test_etape_de_la_memoire(rendre):
+    """La mémoire de `CLAUDE.md` : la dernière étape du job `confidentialite`, sans `env`, sans
+    `if:` ni `continue-on-error`. Elle avertit en annotation, et ne refuse pas encore : le budget
+    franchi se refusera à la version suivante du modèle."""
+    etapes = charger(rendre(), SOCLE)["jobs"]["confidentialite"]["steps"]
+    assert etapes[-1] == {
+        "name": "La mémoire de CLAUDE.md (budget)",
+        "run": "python scripts/modele/documentation.py --memoire",
+    }
 
 
 def test_la_ci_ne_lance_pas_les_avertissements(rendre):
@@ -439,7 +452,7 @@ PLAN_EN_COURS = plan(meca=MECA_CONFORME)
 
 @pytest.mark.skipif(SH is None, reason="aucun sh trouvé")
 def test_etape_des_plans(rendre, env_isole, tmp_path):
-    """Les plans d'une PR : l'étape précède la dernière, « La documentation de la racine », sans
+    """Les plans d'une PR : l'étape précède « La documentation de la racine » et « La mémoire », sans
     second `setup-python` ni échappatoire. Le runner la lance par `bash -e`, le socle ne déclarant
     pas de shell ; le test la lance par `sh -e` (`dash` sous Ubuntu), plus strict, avec l'`env` de
     l'étape résolu sur un événement simulé. Elle vérifie en entier chaque plan que la PR ajoute, et
@@ -457,7 +470,11 @@ def test_etape_des_plans(rendre, env_isole, tmp_path):
     rendu = rendre()
     job = charger(rendu, SOCLE)["jobs"]["confidentialite"]
     noms = [e.get("name") for e in job["steps"]]
-    assert noms[-2:] == [ETAPE_DES_PLANS, "La documentation de la racine (licence, carte)"]
+    assert noms[-3:] == [
+        ETAPE_DES_PLANS,
+        "La documentation de la racine (licence, carte)",
+        "La mémoire de CLAUDE.md (budget)",
+    ]
     assert sum("setup-python" in e.get("uses", "") for e in job["steps"]) == 1
     sans_echappatoire(job, ETAPE_DES_PLANS)
     # L'événement arrive par l'`env`, jamais par un `if:` (LE-62) : au push, le socle appelé par

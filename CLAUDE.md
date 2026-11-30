@@ -1,4 +1,4 @@
-@template/docs/modele/methode.md
+@template/docs/modele/essentiel.md
 
 # modele-projet
 
@@ -143,8 +143,11 @@ Le cadrage est dans `docs/cadrage.md` ; ce que les lots ont appris, dans `docs/r
   ouvre cet intervalle pour tous les projets, chacun comparé au modèle à sa version : il compare les
   fichiers gérés que le modèle a changés depuis cette étiquette, et un fichier géré que le modèle
   n'a pas changé depuis elle n'est pas comparé, quelle que soit l'étiquette. Ce n'est donc pas un
-  inventaire complet des fichiers gérés. `--prs N`, de 1 à 100, dit combien de PR récentes passent
-  par les deux `texte_pr.py` (50 par défaut). `tests/test_releve.py` l'éprouve contre un faux `gh`.
+  inventaire complet des fichiers gérés. Pour chaque projet, une dernière rubrique donne la mémoire
+  de son `CLAUDE.md` (octets par fichier, budget) telle qu'elle est et telle qu'elle sera après sa
+  mise à jour : une information, jamais une cause du code 1, sans aucun contenu. `--prs N`, de 1 à
+  100, dit combien de PR récentes passent par les deux `texte_pr.py` (50 par défaut).
+  `tests/test_releve.py` l'éprouve contre un faux `gh`.
 - `python -B poste/consommation.py [--jours N]` : la consommation des sessions de Claude Code du
   poste, lue en lecture seule dans `~/.claude/projects`, sans appeler aucun modèle. Il se lance de
   n'importe quel dossier, sous Git Bash, comme le relevé : sous PowerShell 5.1, une redirection
@@ -167,7 +170,9 @@ Le cadrage est dans `docs/cadrage.md` ; ce que les lots ont appris, dans `docs/r
 - `docs/cadrage.md` : les décisions, le contrat, les cibles, les lots.
 - [Le journal des versions](CHANGELOG.md) : l'histoire du modèle, version par version.
 - Les ADR hérités, dans `template/docs/modele/decisions/`.
-- `template/docs/modele/methode.md` : la méthode distribuée aux projets.
+- `template/docs/modele/essentiel.md` : l'essentiel de la méthode, que ce dépôt importe, et que le
+  `CLAUDE.md` de chaque projet importe ; `template/docs/modele/methode.md` : la méthode complète
+  distribuée aux projets, qui se lit à la demande.
 - `docs/aligner.md` : la liste de contrôle « Aligner un projet existant », à suivre case par case
   dans chaque lot d'alignement.
 
@@ -177,7 +182,8 @@ Le cadrage est dans `docs/cadrage.md` ; ce que les lots ont appris, dans `docs/r
 2. Toute modification de `template/` vient avec son test.
 3. Un fichier qui contient `${{` n'est pas `.jinja`, sauf si chaque expression y est enveloppée
    dans `{% raw %}`.
-4. `template/docs/modele/methode.md` ne contient aucune syntaxe Jinja.
+4. `template/docs/modele/essentiel.md` et `template/docs/modele/methode.md` ne contiennent aucune
+   syntaxe Jinja.
 
 ## Exploitation
 

@@ -4,6 +4,7 @@ import hashlib
 import re
 import shutil
 import subprocess
+import sys
 
 import copier
 import masques
@@ -700,3 +701,49 @@ def test_scission_sans_cible_code_prend_aucune(tmp_path, env_isole):
     assert (projet / "contenu/README.md").is_file()
     texte = " ".join(METHODE.read_text(encoding="utf-8").split())
     assert "`--data cible_code=serveur` est obligatoire" in texte
+
+
+# Lot 22 : `CLAUDE.md` est semé, et `copier update` ne touche pas sa première ligne. Un projet
+# d'avant l'essentiel reçoit le fichier, garde son import de la méthode entière, et sa mémoire
+# dépasse le budget : la porte avertit, rend 0 ; le démarrage d'une session avertit aussi.
+def test_mise_a_jour_garde_la_premiere_ligne(tmp_path, env_isole):
+    env = env_isole()
+    projet = _mettre_a_jour_depuis_v0_5_0(tmp_path, env, REPONSES_PAR_DEFAUT)
+
+    assert (projet / "docs/modele/essentiel.md").is_file()
+    premiere = (projet / "CLAUDE.md").read_text(encoding="utf-8").splitlines()[0]
+    assert premiere == "@docs/modele/methode.md"
+    _sans_conflit(projet)
+
+    sans_actions = {cle: v for cle, v in env.items() if cle != "GITHUB_ACTIONS"}
+    commande = [sys.executable, "-B", "scripts/modele/documentation.py"]
+    r = subprocess.run(
+        [*commande, "--memoire"],
+        cwd=projet,
+        env=sans_actions,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    lignes = r.stdout.splitlines()
+    assert any("au-delà du budget de 22000 octets" in ligne for ligne in lignes), lignes
+    assert any("avertissement seulement" in ligne for ligne in lignes), lignes
+    assert "documentation : mémoire : refus" not in lignes
+
+    r = subprocess.run(
+        [*commande, "--avertissements"],
+        cwd=projet,
+        env=sans_actions,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert any(
+        ligne.startswith("documentation : mémoire : ")
+        and ", au-delà du budget de 22000 : CLAUDE.md " in ligne
+        for ligne in r.stdout.splitlines()
+    ), r.stdout

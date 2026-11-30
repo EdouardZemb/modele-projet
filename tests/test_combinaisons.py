@@ -255,6 +255,17 @@ def test_combinaison(rendre, env_isole, cible, nature, fusion):
     else:
         assert "documentation : licence : non exigée (nature donnees)" in sortie, sortie
 
+    # La mémoire de `CLAUDE.md`, comme en CI : elle passe, et ne dit que son total, l'essentiel
+    # compris. `GITHUB_ACTIONS` n'y est pas : aucune annotation.
+    sans_actions = {cle: v for cle, v in (env or os.environ).items() if cle != "GITHUB_ACTIONS"}
+    r = lancer([sys.executable, "scripts/modele/documentation.py", "--memoire"], rendu, sans_actions)
+    assert r.returncode == 0, r.stdout + r.stderr
+    (total,) = r.stdout.splitlines()
+    assert total.startswith("documentation : mémoire : "), total
+    assert ", budget 22000 : CLAUDE.md " in total, total
+    assert ", docs/modele/essentiel.md " in total, total
+    assert "docs/modele/methode.md" not in total, total
+
     # Les avertissements : un projet qui vient de naître ne donne rien. Pour ne pas passer à
     # vide, un document vide que le README lie donne ensuite son constat.
     gabarits_vides = [sys.executable, "scripts/modele/documentation.py", "--avertissements"]

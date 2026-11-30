@@ -65,6 +65,10 @@ COPIER_DU_BANC = (
 )
 
 
+# L'essentiel de la tête du banc, que la mémoire d'un projet importe après sa mise à jour.
+ESSENTIEL = "# L'essentiel, écrit pour le banc\n\nUne règle, une seule.\n"
+
+
 def _plan(outils: str = "Aucun.") -> str:
     """Un plan en cours, sans « Effets cherchés » ni clôture : il passe par `--sans-lieux`, et
     refuserait s'il était neuf."""
@@ -219,6 +223,7 @@ def banc(tmp_path_factory):
         "template/docs/modele/methode.md": "méthode v2\n",
         "template/docs/modele/seme.md": "semé v2\n",
         "template/docs/modele/nouveau.md": "nouveau\n",
+        "template/docs/modele/essentiel.md": ESSENTIEL,
         SAUVEGARDES: "sauvegardes\n",
         SERVEUR: "serveur\n",
         REGLE: (RACINE / REGLE).read_bytes(),
@@ -857,6 +862,7 @@ def test_releve_fichiers_geres(complet):
         ".github/modele/ruleset-main.json : identique",
         ".github/workflows/modele-socle.yml : absent du projet",
         ".github/workflows/modele-x.yml : non comparé (rendu)",
+        "docs/modele/essentiel.md : nouveau dans le modèle",
         "docs/modele/methode.md : identique",
         "docs/modele/nouveau.md : nouveau dans le modèle",
         "scripts/modele/plan.py : identique",
@@ -1243,3 +1249,114 @@ def test_releve_conditions_simples(banc, faux, tmp_path):
     assert not any("sauvegardes.md" in ligne or "serveur.md" in ligne for ligne in nu), nu
     assert lignes[-1] == "relevé : 2 dépôts examinés, 2 projets, 2 lus, 0 non relevés, 0 à lire"
     assert code == releve.EXIT_RIEN
+
+
+# --- la mémoire de chaque projet (P9) ----------------------------------------------------------
+
+BUDGET = 22000
+SHA_CLAUDE = "c" * 40
+SHA_METHODE = "d" * 40
+METHODE_DU_PROJET = "méthode du projet\n"
+
+
+def _relever_memoire(banc, faux, dossier: Path, claude: str | None, blobs=None):
+    """Un projet privé, à la tête, dont `CLAUDE.md` (s'il y en a un) importe sa copie de la méthode,
+    présente dans son arbre. `blobs` ajoute ou remplace des réponses."""
+    nom = "mem"
+    entrees = {"docs/modele/methode.md": SHA_METHODE}
+    reponses = {
+        cle("user/repos", affiliation="owner", per_page="100"): ok([[depot(nom, prive=True)]]),
+    }
+    if claude is not None:
+        entrees["CLAUDE.md"] = SHA_CLAUDE
+        reponses[api(nom, "/git/blobs/" + SHA_CLAUDE)] = contenu(claude)
+    reponses.update(projet(nom, entrees=entrees, blobs={SHA_METHODE: METHODE_DU_PROJET}))
+    reponses.update(blobs or {})
+    code, sortie, appels = lancer(faux, banc, reponses, dossier)
+    return SimpleNamespace(code=code, sortie=sortie, lignes=sortie.splitlines(), appels=appels)
+
+
+def _claude(*lignes: str) -> str:
+    return "".join(f"{ligne}\n" for ligne in lignes)
+
+
+@pytest.fixture(scope="module")
+def memoire(banc, faux, tmp_path_factory):
+    claude = _claude("@docs/modele/methode.md", f"# Mémoire du banc {MARQUEUR}")
+    r = _relever_memoire(banc, faux, tmp_path_factory.mktemp("memoire"), claude)
+    r.claude = claude
+    return r
+
+
+def test_memoire_avant_et_apres(memoire):
+    a = len(memoire.claude.encode("utf-8"))
+    b = len(METHODE_DU_PROJET.encode("utf-8"))
+    e = len(ESSENTIEL.encode("utf-8"))
+    # `essentiel` a deux lettres de plus que `methode` ; le `CLAUDE.md` du test est en LF
+    assert lignes_de(memoire.lignes, "mem", "mémoire") == [
+        f"{a + b} octets, budget {BUDGET} : CLAUDE.md {a}, docs/modele/methode.md {b}",
+    ]
+    assert lignes_de(memoire.lignes, "mem", "mémoire après la mise à jour") == [
+        f"{a + 2 + e} octets, budget {BUDGET} : CLAUDE.md {a + 2}, docs/modele/essentiel.md {e}",
+    ]
+    # une information : le code reste celui d'un projet qui n'a rien à lire
+    assert memoire.code == releve.EXIT_RIEN
+
+
+def test_memoire_au_dela_du_budget_information(memoire, banc, faux, tmp_path):
+    entete = "@docs/modele/methode.md\n"
+    gros = entete + "x" * (30000 - len(entete))
+    assert len(gros.encode("utf-8")) == 30000
+    r = _relever_memoire(banc, faux, tmp_path, gros)
+    avant = lignes_de(r.lignes, "mem", "mémoire")
+    apres = lignes_de(r.lignes, "mem", "mémoire après la mise à jour")
+    assert len(avant) == len(apres) == 1
+    total = 30000 + len(METHODE_DU_PROJET.encode("utf-8"))
+    assert avant[0].startswith(f"{total} octets, budget 22000, au-delà : ")
+    total = 30002 + len(ESSENTIEL.encode("utf-8"))
+    assert apres[0].startswith(f"{total} octets, budget 22000, au-delà : ")
+    # le même banc sans le dépassement rend le même code : le dépassement n'est pas à lire
+    assert r.code == memoire.code == releve.EXIT_RIEN
+
+
+def test_memoire_import_absent_du_projet(banc, faux, tmp_path):
+    claude = _claude("@docs/absent.md")
+    r = _relever_memoire(banc, faux, tmp_path, claude)
+    n = len(claude.encode("utf-8"))
+    assert "relevé : mem : mémoire : import absent : docs/absent.md" in r.lignes
+    assert "relevé : mem : mémoire après la mise à jour : import absent : docs/absent.md" in r.lignes
+    assert lignes_de(r.lignes, "mem", "mémoire")[0] == f"{n} octets, budget 22000 : CLAUDE.md {n}"
+    assert r.code == releve.EXIT_RIEN
+
+
+def test_memoire_import_hors_du_depot(banc, faux, tmp_path):
+    r = _relever_memoire(banc, faux, tmp_path, _claude("@~/hors.md"))
+    assert "relevé : mem : mémoire : import hors du dépôt" in r.lignes
+    assert "relevé : mem : mémoire après la mise à jour : import hors du dépôt" in r.lignes
+    assert "hors.md" not in r.sortie
+    assert r.code == releve.EXIT_RIEN
+
+
+def test_memoire_claude_md_absent(banc, faux, tmp_path):
+    r = _relever_memoire(banc, faux, tmp_path, None)
+    assert [ligne for ligne in r.lignes if ": mémoire" in ligne] == [
+        "relevé : mem : mémoire : CLAUDE.md absent"
+    ]
+    assert r.code == releve.EXIT_RIEN
+
+
+def test_memoire_ne_cite_aucun_contenu(memoire):
+    assert MARQUEUR not in memoire.sortie
+
+
+def test_memoire_blob_illisible(banc, faux, tmp_path):
+    r = _relever_memoire(
+        banc,
+        faux,
+        tmp_path,
+        _claude("@docs/modele/methode.md"),
+        blobs={api("mem", "/git/blobs/" + SHA_METHODE): erreur(500)},
+    )
+    assert "relevé : mem : non relevé : mémoire : erreur 500" in r.lignes
+    assert not any(": mémoire : " in ligne and "octets" in ligne for ligne in r.lignes)
+    assert r.code == releve.EXIT_A_LIRE
