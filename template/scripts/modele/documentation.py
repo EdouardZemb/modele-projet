@@ -1141,13 +1141,21 @@ def memoire(lire: Callable[[str], bytes | None], departs: list[str]) -> Memoire:
     return Memoire(fichiers, absents, dehors, sum(taille for _, taille in fichiers))
 
 
-def _controle_memoire(racine: Path) -> tuple[list[str], list[str], bool]:
-    """Les lignes, les constats (ceux de l'annotation, sans leur « mémoire : ») et le refus."""
+def _lire_memoire(racine: Path) -> Memoire | None:
+    """La mémoire de `racine`, ou `None` sans `CLAUDE.md` (la carte le refuse déjà)."""
     m = memoire(lecteur(racine), departs_du_disque(racine))
     if MEMOIRE not in [chemin for chemin, _ in m.fichiers]:
-        return ["mémoire : CLAUDE.md absent"], [], False
-    detail = ", ".join(f"{_affichable(c)} {t}" for c, t in m.fichiers)
-    lignes = [f"mémoire : {m.total} octets, budget {BUDGET_MEMOIRE} : {detail}"]
+        return None
+    return m
+
+
+def _detail(m: Memoire) -> str:
+    """`<chemin> <taille>, …`, chaque fichier lu, dans l'ordre de la lecture."""
+    return ", ".join(f"{_affichable(c)} {t}" for c, t in m.fichiers)
+
+
+def _constats_imports(m: Memoire) -> list[str]:
+    """Les imports absents, puis hors du dépôt, sans le préfixe « mémoire : »."""
     constats = [
         f"import absent : {_affichable(c)} (depuis {_affichable(depuis)})" for c, depuis in m.absents
     ]
@@ -1155,6 +1163,16 @@ def _controle_memoire(racine: Path) -> tuple[list[str], list[str], bool]:
         f"import hors du dépôt : {_affichable(t[:100])} (depuis {_affichable(depuis)})"
         for t, depuis in m.dehors
     ]
+    return constats
+
+
+def _controle_memoire(racine: Path) -> tuple[list[str], list[str], bool]:
+    """Les lignes, les constats (ceux de l'annotation, sans leur « mémoire : ») et le refus."""
+    m = _lire_memoire(racine)
+    if m is None:
+        return ["mémoire : CLAUDE.md absent"], [], False
+    lignes = [f"mémoire : {m.total} octets, budget {BUDGET_MEMOIRE} : {_detail(m)}"]
+    constats = _constats_imports(m)
     fin: list[str] = []
     refus = False
     if m.total > BUDGET_MEMOIRE:
@@ -1183,24 +1201,15 @@ def avertissement_memoire(racine: Path) -> list[str]:
     absent, un import hors du dépôt, dans cet ordre, un constat par sorte et par cas. Rien sous le
     budget et sans import à signaler, ni sans `CLAUDE.md` (la carte le refuse déjà). Ils n'ont pas
     la forme des lignes de `--memoire` : le total y porte le budget franchi."""
-    m = memoire(lecteur(racine), departs_du_disque(racine))
-    if MEMOIRE not in [chemin for chemin, _ in m.fichiers]:
+    m = _lire_memoire(racine)
+    if m is None:
         return []
     constats: list[str] = []
     if m.total > BUDGET_MEMOIRE:
-        detail = ", ".join(f"{_affichable(c)} {t}" for c, t in m.fichiers)
         constats.append(
-            f"mémoire : {m.total} octets, au-delà du budget de {BUDGET_MEMOIRE} : {detail}"
+            f"mémoire : {m.total} octets, au-delà du budget de {BUDGET_MEMOIRE} : {_detail(m)}"
         )
-    constats += [
-        f"mémoire : import absent : {_affichable(c)} (depuis {_affichable(depuis)})"
-        for c, depuis in m.absents
-    ]
-    constats += [
-        f"mémoire : import hors du dépôt : {_affichable(t[:100])} (depuis {_affichable(depuis)})"
-        for t, depuis in m.dehors
-    ]
-    return constats
+    return constats + [f"mémoire : {c}" for c in _constats_imports(m)]
 
 
 def _annotation(constats: list[str]) -> str:
