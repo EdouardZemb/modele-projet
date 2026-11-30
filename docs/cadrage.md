@@ -655,6 +655,27 @@
 > - **le registre** gagne LE-128 à LE-132 ;
 > - **les « À relire » de la clôture** : ses huit choix, soumis à Edouard avant la fusion ; sa
 >   réponse est dans la PR de clôture.
+>
+> **Amendé le 2026-11-30, à la clôture du lot 22, de la même façon.** Le lot 22 n'était pas au §11 :
+> il est le deuxième lot du design du 29/11/2026 sur la consommation de l'abonnement Claude, qui vit
+> hors du dépôt ; sa mini-spec est devenue l'issue #168 le 30/11 (PR #169 et #170). Réduire ce que
+> chaque session et chaque agent chargent avant d'avoir rien fait :
+>
+> - **§4** : ce que reçoit un projet gagne l'essentiel de la méthode, `docs/modele/essentiel.md`,
+>   un fichier géré, et la porte de la mémoire de `CLAUDE.md`, la dernière étape du job
+>   `confidentialite` du socle, qui avertit dans la `v0.17.0` et refusera le dépassement du budget
+>   à la version suivante (#171) ;
+> - **§5.1** : la première ligne du `CLAUDE.md` d'un projet importe l'essentiel,
+>   `@docs/modele/essentiel.md`, au lieu de la méthode entière ; le `CLAUDE.md` étant semé, un
+>   projet existant la change lui-même, à sa mise à jour ou à la suivante ;
+> - **§1** : `poste/releve.py` dit aussi la mémoire de chaque projet, avant et après sa mise à
+>   jour, et `poste/consommation.py` le modèle demandé aux agents de workflow ;
+> - **trois écarts à la spec du lot**, accordés par Edouard le 30/11 avec le plan : la porte compte
+>   aussi `.claude/CLAUDE.md` et `.claude/rules/` ; l'histoire d'un lot clos va dans `docs/` ou au
+>   journal des versions ; l'effet sur un projet réel se mesure après l'étiquette, hors du lot ;
+> - **le registre** gagne LE-133 à LE-136 ;
+> - **les « À relire » de la clôture** : ses choix, soumis à Edouard avant la fusion ; sa réponse
+>   est dans la PR de clôture.
 
 Ce cadrage est la partie publique de la spec de conception du modèle, issue d'une séance de questions avec Edouard : 12 questions, puis 5 parties de design validées une à une. La partie qui nomme le serveur est privée et n'est pas reproduite ici.
 

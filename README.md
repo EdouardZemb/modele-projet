@@ -85,6 +85,7 @@ de contrôle est dans [`docs/aligner.md`](docs/aligner.md).
 | [CLAUDE.md](CLAUDE.md) | avant de travailler ici |
 | [Le cadrage](docs/cadrage.md) | pour les décisions, le contrat, les cibles |
 | [La méthode](template/docs/modele/methode.md) | pour la façon de travailler, distribuée aux projets |
+| [L'essentiel de la méthode](template/docs/modele/essentiel.md) | pour ce que chaque projet importe à la place de la méthode entière, et quand lire quelle section de celle-ci |
 | [Les décisions héritées](template/docs/modele/decisions/) | pour ce que les projets héritent du modèle, et pourquoi |
 | [Documenter un projet](template/docs/modele/documentation.md) | pour écrire ou relire les textes d'un projet, du README aux ADR |
 | [Aligner un projet](docs/aligner.md) | pour aligner un projet existant, case par case |
