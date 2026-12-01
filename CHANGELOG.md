@@ -62,6 +62,52 @@ chaque agent chargent avant d'avoir rien fait (PR #169 et #170). Le plan est acc
   `docs/` ou au journal des versions. Un troisième, déclaré dans la PR de clôture : l'effet sur un
   projet réel se mesure après l'étiquette et sa mise à jour, hors du lot.
 
+Versions des projets au 01/12/2026, relevées par l'API : les huit projets sont en `v0.17.0`, mis à
+jour le 01/12, chacun par sa session, sur son message, préparé à l'aide du relevé du 30/11 :
+`ancrage-donnees` d'abord, fusionné à 13:22 UTC, puis les sept autres, le dernier à 17:40 UTC.
+Chaque mise à jour change `.copier-answers.yml` et les six fichiers gérés que la version change,
+et sème `docs/modele/essentiel.md`, sans conflit ni `.rej` ; un second commit, dans la même PR,
+change la première ligne de `CLAUDE.md`, qui importe l'essentiel à la place de la méthode, et y
+reprend la phrase semée qui nomme l'essentiel, sous « Invariants », « Méthode » ou « Ce qui fait
+foi ». La CI du push de chaque mise à jour est verte, `deploiement` et `image` compris dans la
+cible `serveur` (ancrage#107, veille-emploi#41). Le clone de chaque projet sur le poste, dont une
+session charge la mémoire, est à la tête de sa branche principale, avancé après la fusion.
+- **La mémoire**, la première ligne changée : cinq projets tiennent dans le budget dès leur mise à
+  jour ; trois le dépassent, `ancrage` de 14 727 octets, `veille-emploi` de 7 299 et
+  `veille-emploi-donnees` de 1 568, et leur CI avertit en restant verte, comme prévu. Chacun passe
+  sous le budget le même jour, par une PR suivante, sur l'accord d'Edouard donné dans sa session :
+  `ancrage` à 20 676 octets (ancrage#108), le détail de ses commandes dans un document lié ;
+  `veille-emploi` à 18 339 (veille-emploi#42), l'histoire de ses lots dans un `CHANGELOG.md` neuf ;
+  `veille-emploi-donnees` à 16 468, l'histoire de sa scission dans son `docs/exploitation.md`.
+- **Ce que les réductions ont trouvé** : ce qui sort de `CLAUDE.md` est surtout une copie d'un fait
+  déjà écrit ailleurs, ou l'histoire de lots clos. Chez `ancrage`, sur tous les faits retirés de
+  ses commandes et de son exploitation, trois seulement n'avaient pas d'autre endroit ; chez
+  `veille-emploi-donnees`, l'histoire d'un service retiré était dite en dix endroits ; chez
+  `veille-emploi`, 10 960 octets sortent de `CLAUDE.md`, presque tous d'histoire. La porte de la
+  mémoire montre des écarts à « Un fait une fois » qu'aucun contrôle ne voyait.
+- **Les marges**, après les réductions : de 878 octets chez `pupitre` à 14 313 chez
+  `pupitre-donnees`. Les trois plus minces sont celles de `pupitre` (878), que sa PR en cours
+  ramènerait à 73, d'`ancrage` (1 324) et de `serveur` (1 567), que deux de ses travaux en attente
+  promettent déjà en partie. Les sessions de `pupitre` et de `serveur` proposent d'alléger leur
+  « État » avant que la porte refuse (#171), à décider avec Edouard.
+- **Les messages**, corrigés dans la journée sur ce que trouvaient les premières sessions : la
+  mémoire annoncée après la retouche du texte semé, et non avant (LE-137) ; le clone du poste
+  avancé après la fusion (LE-138) ; la clé des hooks relue par `--get`, seule (AM-6) ; une ligne
+  `---` entre « Aucun. » et l'attribution de Claude Code ; l'étape de la mémoire lue par l'API des
+  jobs, puisque `gh run view --log` range ses lignes sous « UNKNOWN STEP » ; le dépôt visé nommé en
+  tête du dernier message, après qu'un message a été collé dans la session d'un autre dépôt et
+  rattrapé avant tout geste.
+- **Le relevé**, sur `4c9c124`, après les mises à jour, rend 0 : 77 dépôts examinés, 8 projets, 8
+  lus, 0 non relevé, 0 à lire ; les huit en `v0.17.0`, aucun fichier géré changé depuis elle, la
+  mémoire de chacun dans le budget, la même telle qu'elle est et après la mise à jour ; 14 plans en
+  cours, chacun au même verdict à sa version et à la tête, dont 5 refuseraient s'ils étaient neufs,
+  une information ; 8 PR ouvertes, aucune n'ajoute de plan ; 318 textes de PR lus, aucun verdict
+  changé.
+- **Ce que les projets ont trouvé** pour le modèle, trois pistes : « La ligne d'attribution dans
+  les écarts à la spec », du rapport de `pilote` ; « Une version ou un « Prochain » périmé dans
+  l'« État » », des rapports de `pupitre-donnees` et de `veille-emploi-donnees` ; « Passer sous le
+  budget : les copies d'abord », des rapports d'`ancrage` et de `veille-emploi-donnees`.
+
 ## [0.16.0] — 2026-11-29
 
 Lot 21 fait le 29/11/2026 : mesurer la consommation des sessions Claude Code du poste (#164), pour

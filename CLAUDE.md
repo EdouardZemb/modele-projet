@@ -7,30 +7,30 @@ garde-fous qu'il distribue : hooks git, garde de Claude, CI, règle de protectio
 
 ## État
 
-Version en service : `v0.16.0`, publiée le 29/11/2026 ; les huit projets sont en `v0.15.0`, la
-`v0.16.0` ne changeant rien sous `template/`. Aucun lot en cours : le lot 22, le ticket d'entrée
-d'une session et d'un agent (#168), est clos, et la `v0.17.0` est à étiqueter, sur l'accord
-d'Edouard. Elle apporte aux projets l'essentiel de la méthode (`docs/modele/essentiel.md`),
-importé à la place de la méthode entière, et la porte de la mémoire de `CLAUDE.md`, qui avertit
-au-delà de 22 000 octets et refusera le dépassement à la version suivante (#171).
+Version en service : `v0.17.0`, publiée le 30/11/2026, dans les huit projets depuis le 01/12.
+Aucun lot en cours : le lot 22, le ticket d'entrée d'une session et d'un agent (#168), est clos.
+La `v0.17.0` a apporté l'essentiel de la méthode (`docs/modele/essentiel.md`), importé à la place
+de la méthode entière, et la porte de la mémoire de `CLAUDE.md`, qui avertit au-delà de 22 000
+octets et refusera le dépassement à la version suivante (#171) : les huit mémoires tiennent dans
+le budget, trois après une PR qui a réduit leur `CLAUDE.md`.
 
 `poste/` porte le script de création (`Nouveau-Projet.ps1`, avec son test), le relevé des projets
 (`releve.py`), qui dit aussi la mémoire de chaque projet avant et après sa mise à jour, et la
 mesure de la consommation des sessions Claude Code du poste (`consommation.py`) : ses rapports
 restent sur le poste, hors du modèle (voir « Commandes »).
 
-Les projets nés du modèle, d'après le relevé du 30/11/2026 :
+Les projets nés du modèle, d'après le relevé du 01/12/2026 :
 
 | Projet | Version | Cible | Nature |
 |---|---|---|---|
-| `ancrage` | `v0.15.0` | `serveur` | code |
-| `ancrage-donnees` | `v0.15.0` | `donnees`, avec `cible_code: serveur` | données |
-| `pilote` | `v0.15.0` | `aucune` | code |
-| `pupitre` | `v0.15.0` | `aucune` | code |
-| `pupitre-donnees` | `v0.15.0` | `aucune` | données |
-| `serveur` | `v0.15.0` | `aucune` | données |
-| `veille-emploi` | `v0.15.0` | `serveur` | code |
-| `veille-emploi-donnees` | `v0.15.0` | `donnees`, avec `cible_code: serveur` | données |
+| `ancrage` | `v0.17.0` | `serveur` | code |
+| `ancrage-donnees` | `v0.17.0` | `donnees`, avec `cible_code: serveur` | données |
+| `pilote` | `v0.17.0` | `aucune` | code |
+| `pupitre` | `v0.17.0` | `aucune` | code |
+| `pupitre-donnees` | `v0.17.0` | `aucune` | données |
+| `serveur` | `v0.17.0` | `aucune` | données |
+| `veille-emploi` | `v0.17.0` | `serveur` | code |
+| `veille-emploi-donnees` | `v0.17.0` | `donnees`, avec `cible_code: serveur` | données |
 
 L'histoire du modèle, lot par lot et version par version, est dans
 [le journal des versions](CHANGELOG.md). À la clôture d'un lot, son paragraphe y va, sous sa
@@ -40,9 +40,9 @@ L'« État » se réécrit au présent, en 40 lignes non vides au plus, que le d
 tient, et compte dans le budget de la mémoire.
 
 Prochain, au choix d'Edouard :
-- après l'étiquette, la mise à jour des huit projets vers la `v0.17.0`, chacun par sa session, sa
-  première ligne changée et sa mémoire sous le budget, puis l'effet mesuré sur l'un d'eux ;
-- l'issue « La porte de la mémoire refuse » (#171), avant la version suivante ;
+- l'effet de la `v0.17.0`, mesuré par `poste/consommation.py` sur les sessions d'un projet ;
+- l'issue « La porte de la mémoire refuse » (#171), à préparer avec `pupitre` et `serveur`, dont
+  la marge sous le budget est déjà promise à des travaux en cours ;
 - les deux lots suivants du design du 29/11/2026 sur la consommation, hors du dépôt, mesurés par
   `poste/consommation.py` avant et après : les agents (les types aux outils restreints, que désigne
   la dissection du lot 22, le garde, la règle du brief), le déterministe (`attendre_ci.py`) ;
