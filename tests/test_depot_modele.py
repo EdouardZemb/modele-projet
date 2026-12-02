@@ -1113,7 +1113,7 @@ def test_sops_a_le_meme_epinglage_dans_l_epreuve_et_dans_le_job_tests():
 def test_claude_md_du_depot_modele():
     premiere = (RACINE / "CLAUDE.md").read_text(encoding="utf-8").splitlines()[0]
     assert premiere == "@template/docs/modele/essentiel.md"
-    texte = (RACINE / "CLAUDE.md").read_text(encoding="utf-8")
+    texte = (RACINE / "AGENTS.md").read_text(encoding="utf-8")
     # L'invariant 4 étend la règle de Jinja à l'essentiel ; « Ce qui fait foi » le dit à côté de
     # la méthode.
     (quatre,) = re.findall(r"^4\. (.*?)(?=^\d+\. |\Z)", texte, re.MULTILINE | re.DOTALL)
@@ -1125,7 +1125,7 @@ def test_claude_md_du_depot_modele():
 
 def _commandes_de_claude_md():
     """La section « Commandes » du `CLAUDE.md` du dépôt, aplatie."""
-    texte = (RACINE / "CLAUDE.md").read_text(encoding="utf-8")
+    texte = (RACINE / "AGENTS.md").read_text(encoding="utf-8")
     return " ".join(texte.split("\n## Commandes\n", 1)[1].split("\n## ", 1)[0].split())
 
 
@@ -1137,7 +1137,7 @@ def test_claude_md_dit_la_commande_des_plans():
     commandes = _commandes_de_claude_md()
     # un chemin relatif, sans barre oblique inverse, que Git Bash ne coupe pas, lancé depuis le
     # clone principal, voisin de celui de `serveur` (revue finale du lot 15)
-    section = (RACINE / "CLAUDE.md").read_text(encoding="utf-8").split("\n## Commandes\n", 1)[1]
+    section = (RACINE / "AGENTS.md").read_text(encoding="utf-8").split("\n## Commandes\n", 1)[1]
     bloc = _bloc_sh(section, "- `python -B template/scripts/modele/plan.py` :")
     commande = (
         "python -B template/scripts/modele/plan.py --racine . --depot serveur=../serveur --neuf "
@@ -1253,7 +1253,7 @@ def test_readme_dit_la_commande_de_la_consommation():
     section = readme.split(titre, 1)[1].split("\n#", 1)[0]
     bloc = section.split("```sh\n", 1)[1].split("```", 1)[0]
     assert "python -B poste/consommation.py" in bloc
-    assert "(CLAUDE.md#commandes)" in section
+    assert "(AGENTS.md#commandes)" in section
 
 
 def _bloc_sh(texte, apres):
@@ -1279,7 +1279,7 @@ def test_claude_md_dit_la_commande_du_texte_de_la_pr():
     ) in commandes
     # aucun chemin de `texte_pr.py` sans `template/`, que la racine de ce dépôt n'a pas
     assert re.search(r"(?<!template/)scripts/modele/texte_pr\.py", commandes) is None
-    section = (RACINE / "CLAUDE.md").read_text(encoding="utf-8").split("\n## Commandes\n", 1)[1]
+    section = (RACINE / "AGENTS.md").read_text(encoding="utf-8").split("\n## Commandes\n", 1)[1]
     variante = _bloc_sh(section, "`python -B template/scripts/modele/texte_pr.py")
     methode = _bloc_sh(
         (RACINE / "template/docs/modele/methode.md").read_text(encoding="utf-8"),
@@ -1399,7 +1399,7 @@ def test_documentation_du_depot_modele(env_isole):
     assert r.returncode == 0, r.stdout + r.stderr
     assert r.stdout.splitlines() == [
         "documentation : licence : LICENSE présent (nature code)",
-        "documentation : carte : 2 fichiers .md à la racine, tous liés",
+        "documentation : carte : 3 fichiers .md à la racine, tous liés",
     ]
 
 
@@ -1441,7 +1441,7 @@ def test_changelog_lie():
     comme « Ce qui fait foi » de `CLAUDE.md` le lient (§ 5.7 de la spec du lot 20)."""
     readme = documentation.liens((RACINE / "README.md").read_text(encoding="utf-8"))
     assert "CHANGELOG.md" in {documentation.cible_locale(lien, RACINE) for lien in readme}, readme
-    claude = (RACINE / "CLAUDE.md").read_text(encoding="utf-8")
+    claude = (RACINE / "AGENTS.md").read_text(encoding="utf-8")
     fait_foi = claude.split("\n## Ce qui fait foi\n", 1)[1].split("\n## ", 1)[0]
     cibles = {documentation.cible_locale(lien, RACINE) for lien in documentation.liens(fait_foi)}
     assert "CHANGELOG.md" in cibles, cibles
@@ -1461,7 +1461,8 @@ def test_memoire_du_depot_modele(env_isole):
         check=False,
     )
     assert r.returncode == 0, r.stdout + r.stderr
-    (total,) = r.stdout.splitlines()
+    total, codex = r.stdout.splitlines()
+    assert "mémoire Codex" in codex and "AGENTS.md " in codex
     assert total.startswith("documentation : mémoire : "), total
     assert ", budget 22000 : CLAUDE.md " in total, total
     assert "template/docs/modele/essentiel.md" in total, total
@@ -1545,7 +1546,7 @@ def test_readme_du_depot_modele():
     assert "d'où naissent les projets d'Edouard" in " ".join(ouverture.split()), ouverture
     assert re.search(r"\bpour\b", ouverture), ouverture
     pourquoi = documentation.liens(corps["Pourquoi"], texte)
-    assert "CLAUDE.md#état" in pourquoi, pourquoi
+    assert "AGENTS.md#état" in pourquoi, pourquoi
     assert "https://github.com/EdouardZemb/modele-projet/releases" in pourquoi, pourquoi
     assert re.findall(r"^### (.+)$", corps["Démarrer"], flags=re.MULTILINE) == [
         "Mesurer la consommation des sessions",

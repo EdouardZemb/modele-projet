@@ -1,7 +1,7 @@
 # L'essentiel de la méthode
 
 Ce fichier est **géré par le modèle**, comme `docs/modele/methode.md`, la méthode complète : on ne
-les modifie pas dans le projet. `CLAUDE.md` importe ce fichier seul ; la méthode se lit à la
+les modifie pas dans le projet. `CLAUDE.md` importe ce fichier et `AGENTS.md`, qui porte les règles propres au projet ; la méthode se lit à la
 demande, la section que nomme « Quand lire quoi », à l'étape qui la demande.
 
 ## Les invariants communs

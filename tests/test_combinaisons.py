@@ -249,7 +249,7 @@ def test_combinaison(rendre, env_isole, cible, nature, fusion):
     r = lancer([sys.executable, "scripts/modele/documentation.py"], rendu, env)
     assert r.returncode == 0, r.stdout + r.stderr
     sortie = r.stdout.splitlines()
-    assert "documentation : carte : 1 fichier .md à la racine, lié" in sortie, sortie
+    assert "documentation : carte : 2 fichiers .md à la racine, tous liés" in sortie, sortie
     if nature == "code" and not cible.startswith("donnees"):
         assert "documentation : licence : LICENSE présent (nature code)" in sortie, sortie
     else:
@@ -260,7 +260,8 @@ def test_combinaison(rendre, env_isole, cible, nature, fusion):
     sans_actions = {cle: v for cle, v in (env or os.environ).items() if cle != "GITHUB_ACTIONS"}
     r = lancer([sys.executable, "scripts/modele/documentation.py", "--memoire"], rendu, sans_actions)
     assert r.returncode == 0, r.stdout + r.stderr
-    (total,) = r.stdout.splitlines()
+    total, codex = r.stdout.splitlines()
+    assert "mémoire Codex" in codex and "AGENTS.md " in codex
     assert total.startswith("documentation : mémoire : "), total
     assert ", budget 22000 : CLAUDE.md " in total, total
     assert ", docs/modele/essentiel.md " in total, total

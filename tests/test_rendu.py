@@ -131,3 +131,15 @@ def test_fins_de_ligne_lf(rendre):
 def test_compte_invalide_refuse(rendre, compte):
     with pytest.raises(Exception, match="compte GitHub"):
         rendre(compte=compte)
+
+
+@pytest.mark.parametrize("reponses", [{}, {"cible": "serveur"}, REPONSES_DONNEES_SERVEUR])
+def test_entrees_des_agents(rendre, reponses):
+    rendu = rendre(**reponses)
+    agents = (rendu / "AGENTS.md").read_text(encoding="utf-8")
+    assert "[l’essentiel](docs/modele/essentiel.md)" in agents
+    assert "Projet d'essai" in agents
+    assert (rendu / "CLAUDE.md").read_text(encoding="utf-8").splitlines() == [
+        "@docs/modele/essentiel.md", "@AGENTS.md"
+    ]
+    assert "(AGENTS.md" in (rendu / "README.md").read_text(encoding="utf-8")

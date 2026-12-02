@@ -169,7 +169,7 @@ def test_textes_du_depot_de_donnees(rendre):
                 " Dépôt privé, sans code."
             )
         ],
-        "CLAUDE.md": [
+        "AGENTS.md": [
             (
                 "Il n'a ni cadrage, ni pistes, ni registre, ni décisions à lui : un lot qu'il "
                 "conduit suit la méthode, et ses leçons vont au registre du dépôt de code. Les "
@@ -207,7 +207,7 @@ def test_textes_du_depot_de_donnees(rendre):
         assert "{%" not in texte and "{{" not in texte, fichier
         # les textes semés disent ce qui est, sans renvoyer au lot qui l'a apporté
         assert "lot 12" not in texte, fichier
-    assert "Il ne conduit pas de lots" not in aplati(rendu / "CLAUDE.md")
+    assert "Il ne conduit pas de lots" not in aplati(rendu / "AGENTS.md")
     # ce qui ne vaut qu'avec un serveur vient sous son en-tête, le reste avant lui
     for fichier, avant in (
         ("config/README.md", "Ce qui se règle au téléphone vit en base"),
@@ -218,7 +218,7 @@ def test_textes_du_depot_de_donnees(rendre):
         assert avant in general, fichier
         assert "`modele-donnees.yml`" in serveur, fichier
         assert "`modele-donnees.yml`" not in general, fichier
-    serveur = aplati(rendre(**REPONSES_DONNEES_SERVEUR) / "CLAUDE.md")
+    serveur = aplati(rendre(**REPONSES_DONNEES_SERVEUR) / "AGENTS.md")
     assert "L'instance du serveur : `env/`, les secrets chiffrés dans `secrets/`" in serveur
     assert "`ESSAI_BRANCHE_DONNEES` dans `env/staging.env`, `main` à la création" in serveur
     assert "la plus haute étiquette de données, `donnees-AAAA.MM.JJ.n`" in serveur
@@ -248,10 +248,10 @@ def test_readme_du_depot_de_donnees_cite_ses_dossiers(rendre):
 
 
 def test_claude_md_du_depot_de_donnees_dit_la_fusion_reelle(rendre):
-    session = aplati(rendre(**DONNEES) / "CLAUDE.md")
+    session = aplati(rendre(**DONNEES) / "AGENTS.md")
     assert "Il est en mode `session` par défaut" in session
     assert "mode `edouard`" not in session
-    edouard = aplati(rendre(**DONNEES, fusion="edouard") / "CLAUDE.md")
+    edouard = aplati(rendre(**DONNEES, fusion="edouard") / "AGENTS.md")
     assert "Il est en mode `edouard` : la session ouvre la PR" in edouard
     assert "Edouard fusionne" in edouard
     assert "mode `session`" not in edouard

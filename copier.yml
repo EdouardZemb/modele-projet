@@ -4,6 +4,7 @@ _answers_file: .copier-answers.yml
 _templates_suffix: .jinja
 _skip_if_exists:
   - CLAUDE.md
+  - AGENTS.md
   - README.md
   - LICENSE
   - .gitattributes

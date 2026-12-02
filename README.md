@@ -12,11 +12,11 @@ naissance d'un projet, puis les corrige dans chaque projet par `copier update`. 
 lui-même les garde-fous qu'il distribue. Il ne porte aucune application, et aucun de ses fichiers ne
 nomme un serveur ni une adresse.
 
-L'état du modèle est dans [CLAUDE.md](CLAUDE.md#état), les versions dans [les publications](https://github.com/EdouardZemb/modele-projet/releases).
+L'état du modèle est dans [AGENTS.md](AGENTS.md#état), les versions dans [les publications](https://github.com/EdouardZemb/modele-projet/releases).
 
 ## Démarrer
 
-Les commandes de ce dépôt, ses tests compris, sont dans [CLAUDE.md](CLAUDE.md#commandes).
+Les commandes de ce dépôt, ses tests compris, sont dans [AGENTS.md](AGENTS.md#commandes).
 
 ### Mesurer la consommation des sessions
 
@@ -26,7 +26,7 @@ Un outil du poste lit en lecture seule les sessions de Claude Code, sans appeler
 python -B poste/consommation.py
 ```
 
-Ses options sont dans [CLAUDE.md](CLAUDE.md#commandes).
+Ses options sont dans [AGENTS.md](AGENTS.md#commandes).
 
 ### Créer un projet
 
@@ -82,7 +82,8 @@ de contrôle est dans [`docs/aligner.md`](docs/aligner.md).
 
 | Document | À lire quand |
 |---|---|
-| [CLAUDE.md](CLAUDE.md) | avant de travailler ici |
+| [AGENTS.md](AGENTS.md) | avant de travailler ici |
+| [CLAUDE.md](CLAUDE.md) | entrée de Claude Code |
 | [Le cadrage](docs/cadrage.md) | pour les décisions, le contrat, les cibles |
 | [La méthode](template/docs/modele/methode.md) | pour la façon de travailler, distribuée aux projets |
 | [L'essentiel de la méthode](template/docs/modele/essentiel.md) | pour ce que chaque projet importe à la place de la méthode entière, et quand lire quelle section de celle-ci |

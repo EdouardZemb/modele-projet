@@ -26,19 +26,20 @@ Pour les cibles `aucune` et `serveur`, quelle que soit la nature :
 
 <!-- Trois à sept lignes : le besoin, ce que le projet fait, ce qu'il ne fait pas. -->
 
-L'état du projet est dans [CLAUDE.md](CLAUDE.md#état).
+L'état du projet est dans [AGENTS.md](AGENTS.md#état).
 
 ## Démarrer
 
 <!-- La commande qui lance le projet. -->
 
-Les autres commandes sont dans [CLAUDE.md](CLAUDE.md#commandes).
+Les autres commandes sont dans [AGENTS.md](AGENTS.md#commandes).
 
 ## Où lire quoi
 
 | Document | À lire quand |
 |---|---|
-| [CLAUDE.md](CLAUDE.md) | avant de travailler ici |
+| [AGENTS.md](AGENTS.md) | avant de travailler ici |
+| [CLAUDE.md](CLAUDE.md) | entrée de Claude Code |
 | [La méthode](docs/modele/methode.md) | pour la façon de travailler, commune aux projets nés de `modele-projet` |
 | [Les pistes](docs/pistes.md) | pour ce qui est noté sans être engagé |
 | [Le registre](docs/registre.md) | pour ce que les lots ont appris |
@@ -59,8 +60,8 @@ Ce que dit chaque partie :
   servir aussi de description du dépôt sur GitHub.
 - **La capture d'écran**, pour une application, à fond opaque.
 - **« Pourquoi »** : trois à sept lignes, le besoin, ce que le projet fait, ce qu'il ne fait pas.
-  L'état vit dans `CLAUDE.md` : le README y renvoie, sans le recopier.
-- **« Démarrer »** : la commande qui lance le projet. Les autres sont dans `CLAUDE.md`.
+  L'état vit dans `AGENTS.md` : le README y renvoie, sans le recopier.
+- **« Démarrer »** : la commande qui lance le projet. Les autres sont dans `AGENTS.md`.
 - **« Où lire quoi »** : un tableau qui aiguille, avec une colonne « À lire quand ». La ligne de
   l'exploitation ne paraît qu'en cible `serveur`. Deux textes du même nom s'y distinguent par ce
   qu'ils portent : « Le registre de la machine », à côté du registre des constats.
@@ -69,7 +70,7 @@ Ce que dit chaque partie :
 
 Les commentaires HTML ne se voient pas sur GitHub : ils disent quoi écrire, et le texte les
 remplace. Le brief et le cadrage ne sont pas dans le README : ils disent le départ du projet, et
-n'aiguillent pas un visiteur ; « Ce qui fait foi », dans `CLAUDE.md`, les lie.
+n'aiguillent pas un visiteur ; « Ce qui fait foi », dans `AGENTS.md`, les lie.
 
 **Un renvoi mène à un document qui existe**, jamais à un gabarit resté vide : le démarrage d'une
 session le signale (voir « Les contrôles »). C'est pourquoi le README naît sans ligne vers
@@ -84,7 +85,7 @@ Pour la même raison, le README naît sans le lien des publications, qui mènera
 sa première étiquette, le projet complète la ligne de l'état de « Pourquoi » :
 
 ```markdown
-L'état du projet est dans [CLAUDE.md](CLAUDE.md#état), les versions dans [les publications](https://github.com/<compte>/<nom>/releases).
+L'état du projet est dans [AGENTS.md](AGENTS.md#état), les versions dans [les publications](https://github.com/<compte>/<nom>/releases).
 ```
 
 ### La variante « données »
@@ -96,7 +97,7 @@ Pour la cible `donnees`, où `<nom du code>` est le nom du dépôt sans son suff
 
 Les données de l'instance de [<nom du code>](https://github.com/<compte>/<nom du code>). Dépôt privé, sans code.
 
-Avant d'y travailler : [CLAUDE.md](CLAUDE.md).
+Avant d'y travailler, lire [AGENTS.md](AGENTS.md). Claude Code entre par [CLAUDE.md](CLAUDE.md).
 
 ## Carte
 
@@ -137,7 +138,7 @@ ailleurs :
 - **une heure** (`7h15`) : elle vit dans la configuration ou dans le code ;
 - **une version** (`v1.2.3`) : les publications la disent toujours juste ;
 - **un lot au futur** (« le prochain lot ajoutera… »), ou un mot qui date un état
-  (« actuellement », « bientôt ») : l'état est dans `CLAUDE.md`, la feuille de route dans les
+  (« actuellement », « bientôt ») : l'état est dans `AGENTS.md`, la feuille de route dans les
   issues et les pistes ;
 - **un arbre de fichiers** (`├──`) : le dépôt le montre, et le tableau « Où lire quoi » aiguille ;
 - **une issue ou une PR citée** (`#12`) : la feuille de route est dans les issues et les pistes,
@@ -170,8 +171,8 @@ est pire qu'un texte absent.
 | Le fait | Son endroit |
 |---|---|
 | ce qu'est le projet, et pour qui | la première phrase du README |
-| où en est le projet | `CLAUDE.md`, « État », au présent |
-| les commandes | `CLAUDE.md`, « Commandes » |
+| où en est le projet | `AGENTS.md`, « État », au présent |
+| les commandes | `AGENTS.md`, « Commandes » |
 | l'histoire et les versions | les publications de GitHub, ou le journal des versions |
 | le comportement | le code et les tests |
 | la façon de travailler | `docs/modele/methode.md` |
@@ -180,7 +181,7 @@ est pire qu'un texte absent.
 | ce que les lots ont appris | `docs/registre.md` |
 | la mise en service et les secours | `docs/exploitation.md`, en cible `serveur` |
 
-Dans un dépôt de la cible `donnees`, `CLAUDE.md` dit ce que le dépôt porte, et ses leçons vont au
+Dans un dépôt de la cible `donnees`, `AGENTS.md` dit ce que le dépôt porte, et ses leçons vont au
 registre du dépôt de code.
 
 ## L'« État » et le journal
@@ -336,6 +337,12 @@ branche par défaut ne porte pas encore `NATURE`, et la licence y est exigée. L
 compte en local qu'un `LICENSE` suivi, comme la CI.
 
 ### La mémoire de CLAUDE.md (avertit en CI)
+
+Dans un projet migré, l’état, les commandes et « Ce qui fait foi » résident dans
+`AGENTS.md`. Le README lie les deux entrées. Le contrôle mesure séparément les lectures
+de Claude et les lectures prescrites à Codex. La ligne « mémoire Codex » compte
+`AGENTS.md`, l’essentiel, les imports et les règles locales prescrites, chacun une fois.
+Le budget de 22 000 octets s’applique à chaque total. Son dépassement avertit (#171).
 
 Claude Code charge au démarrage `CLAUDE.md`, `.claude/CLAUDE.md` et les `.md` de
 `.claude/rules/`, avec chaque fichier qu'ils importent par `@chemin`, imports d'imports compris :

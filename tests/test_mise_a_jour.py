@@ -501,7 +501,7 @@ def _projet_a_un_depot(tmp_path, env):
     son .gitignore a ses règles propres, et les fichiers locaux qu'elles masquent sont là."""
     modele = _modele_v1(tmp_path, env)
     projet = _projet_v1(tmp_path, env, modele, REPONSES_A_UN_DEPOT)
-    _retoucher(projet / "deploiement/projet.env", projet / "docs/registre.md", projet / "CLAUDE.md")
+    _retoucher(projet / "deploiement/projet.env", projet / "docs/registre.md", projet / "AGENTS.md")
     with (projet / ".gitignore").open("a", encoding="utf-8", newline="\n") as f:
         f.write("".join(f"{chemin}\n" for chemin in LOCAUX))
     for chemin in HORS_DU_MODELE + LOCAUX:
@@ -747,3 +747,49 @@ def test_mise_a_jour_garde_la_premiere_ligne(tmp_path, env_isole):
         and ", au-delà du budget de 22000 : CLAUDE.md " in ligne
         for ligne in r.stdout.splitlines()
     ), r.stdout
+
+
+@pytest.mark.parametrize("collision", [False, True])
+def test_migration_des_agents_depuis_v017(tmp_path, env_isole, collision):
+    env = env_isole()
+    modele = _modele_depuis(tmp_path, env, "v0.17.0")
+    # Le premier commit contient exactement l’archive de l’étiquette publiée.
+    git(modele, env, "tag", "v0.17.0", "v0.0.1")
+    git(modele, env, "tag", "v0.18.0-test", "v0.0.2")
+    projet = tmp_path / "projet"
+    copier.run_copy(str(modele), projet, data=REPONSES_PAR_DEFAUT, defaults=True,
+                    vcs_ref="v0.17.0", quiet=True)
+    git(projet, env, "init", "-q", "-b", "main")
+    git(projet, env, "config", "core.autocrlf", "false")
+    git(projet, env, "add", "-A")
+    git(projet, env, "commit", "-qm", "Rendu publié en v0.17.0")
+    propres = "\nÉtat spécifique.\nCommande locale.\n@docs/locale.md\n[notice](docs/locale.md)\n"
+    with (projet / "CLAUDE.md").open("a", encoding="utf-8") as f:
+        f.write(propres)
+    (projet / "docs/locale.md").write_text("Règle importée.", encoding="utf-8")
+    regle = projet / ".claude/rules/locale.md"
+    regle.parent.mkdir(exist_ok=True, parents=True)
+    regle.write_bytes(b"Regle conditionnelle.\n")
+    if collision:
+        (projet / "AGENTS.md").write_bytes(b"Instruction preexistante.\n")
+    git(projet, env, "add", "--", "CLAUDE.md", "docs/locale.md", ".claude/rules",
+        *(["AGENTS.md"] if collision else []))
+    git(projet, env, "commit", "-qm", "Personnaliser les consignes")
+    commande = [sys.executable, "-B", str(RACINE / "template/scripts/modele/migrer_agents.py")]
+    migration = subprocess.run(commande, cwd=projet, env=env, capture_output=True, check=True)
+    assert ("réconcilier" in migration.stdout.decode("utf-8")) == collision
+    git(projet, env, "add", "--", "AGENTS.md", "CLAUDE.md", "README.md")
+    git(projet, env, "commit", "-qm", "Migrer les consignes du projet")
+    copier.run_update(projet, vcs_ref="v0.18.0-test", defaults=True, overwrite=True, quiet=True)
+    _sans_conflit(projet)
+    agents = (projet / "AGENTS.md").read_text(encoding="utf-8")
+    assert propres in agents
+    assert ("Instruction preexistante." in agents) == collision
+    assert regle.read_bytes() == b"Regle conditionnelle.\n"
+    assert "@AGENTS.md" in (projet / "CLAUDE.md").read_text(encoding="utf-8").splitlines()
+    assert (projet / "docs/locale.md").read_text(encoding="utf-8") == "Règle importée."
+    git(projet, env, "add", "-A")
+    git(projet, env, "commit", "-qm", "Actualiser le modèle")
+    subprocess.run(commande, cwd=projet, env=env, check=True)
+    copier.run_update(projet, vcs_ref="v0.18.0-test", defaults=True, overwrite=True, quiet=True)
+    assert git(projet, env, "status", "--porcelain") == ""

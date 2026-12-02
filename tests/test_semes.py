@@ -27,8 +27,9 @@ def titres(texte, niveau):
 
 
 def test_claude_md_importe_l_essentiel(rendre):
-    texte = lire(rendre(), "CLAUDE.md")
-    assert texte.splitlines()[0] == "@docs/modele/essentiel.md"
+    rendu = rendre()
+    assert lire(rendu, "CLAUDE.md").splitlines() == ["@docs/modele/essentiel.md", "@AGENTS.md"]
+    texte = lire(rendu, "AGENTS.md")
     assert "# essai" in texte
     assert "Projet d'essai" in texte
     assert titres(texte, 2) == [
@@ -41,8 +42,8 @@ def test_claude_md_importe_l_essentiel(rendre):
     assert "Les invariants communs sont dans `docs/modele/essentiel.md`." in texte
     assert "docs/modele/methode.md" not in texte
     # La variante données importe l'essentiel aussi, et dit où est la méthode complète.
-    donnees = lire(rendre(nom="essai-donnees", cible="donnees"), "CLAUDE.md")
-    assert donnees.splitlines()[0] == "@docs/modele/essentiel.md"
+    donnees = lire(rendre(nom="essai-donnees", cible="donnees"), "AGENTS.md")
+    assert "[l’essentiel](docs/modele/essentiel.md)" in donnees
     assert (
         "L'essentiel de la méthode, importé : `docs/modele/essentiel.md` ; la méthode complète : "
         "`docs/modele/methode.md`."
@@ -53,7 +54,7 @@ def test_claude_md_importe_l_essentiel(rendre):
 # racine ne compte que les liens. Le brief et le cadrage y sont, puisque le README ne les lie plus.
 def test_ce_qui_fait_foi_cite_par_des_liens(rendre):
     rendu = rendre()
-    texte = (rendu / "CLAUDE.md").read_text(encoding="utf-8")
+    texte = (rendu / "AGENTS.md").read_text(encoding="utf-8")
     section = texte.split("## Ce qui fait foi\n", 1)[1].split("\n## ", 1)[0]
     assert "Un fichier de la racine s'y cite par un lien." in section
     assert "[le brief](docs/00-brief-initial.md)" in section
@@ -68,7 +69,7 @@ def test_ce_qui_fait_foi_cite_par_des_liens(rendre):
 # à la section de `documentation.md` qui dit où va le passé.
 def test_claude_md_etat_au_present(rendre):
     rendu = rendre()
-    texte = lire(rendu, "CLAUDE.md")
+    texte = lire(rendu, "AGENTS.md")
     section = texte.split("## État\n", 1)[1].split("\n## ", 1)[0]
     assert "au présent" in section
     assert (
@@ -192,7 +193,7 @@ def test_claude_local_md_ignore(rendre, env_isole, reponses):
         check=False,
     )
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "documentation : carte : 1 fichier .md à la racine, lié" in r.stdout.splitlines()
+    assert "documentation : carte : 2 fichiers .md à la racine, tous liés" in r.stdout.splitlines()
 
 
 # Le README semé fait foi à l'octet près : le texte archivé le 05/11, essayé sur un téléphone et
@@ -200,7 +201,7 @@ def test_claude_local_md_ignore(rendre, env_isole, reponses):
 # qu'un échec n'imprime pas les deux textes.
 def test_readme_seme_est_le_gabarit_archive():
     empreinte = hashlib.sha256((RACINE / "template/README.md.jinja").read_bytes()).hexdigest()
-    assert empreinte == "e9b5a264438d308219c9cab2022145f50dd7aef06ca797ea0bd90830c1eb3f1c"
+    assert empreinte == "15661331231c2d8f5da6b73cd870e1335c865a5462fcc4834455884e49bc046a"
 
 
 # Lot 12 (M-0006, § 9) : les fichiers de l'instance sont semés. Un projet à un dépôt garde ses clés,

@@ -505,7 +505,7 @@ serait la commande. Écrire le texte dans un fichier, puis `git commit -F <fichi
   semés que les deux cibles rendent gardent leur contenu d'avant, même si la nouvelle cible les rend
   autrement : le projet les refait à la main, ou les retire par `git rm` dans un commit d'avant la
   mise à jour, car Copier sème à neuf un semé absent du projet. Quand un projet `serveur` à un dépôt
-  devient un dépôt de données, ce sont `.gitignore`, `CLAUDE.md`, `README.md`, `.sops.yaml`,
+  devient un dépôt de données, ce sont `.gitignore`, `AGENTS.md`, `README.md`, `.sops.yaml`,
   `.github/workflows/ci.yml` et `.github/dependabot.yml`. Sauf `.gitignore`, qui ne se retire
   jamais : il porte les règles du projet, qui gardent ses fichiers locaux et ses secrets hors du
   dépôt, et sans lui ces fichiers paraissent en non suivis, ce que Copier refuse comme un arbre
@@ -562,3 +562,21 @@ le dépôt », par la séparation du code et des données (M-0006) et par la por
 **Le test d'isolation des chemins de données reste une obligation du projet**, écrit avec l'outil de
 sa stack, comme la mutation : chaque chemin de données d'un dépôt de code est redirigé vers des
 fixtures, et un test garde-fou le vérifie.
+
+### Migrer les consignes communes aux agents
+
+Dans un projet issu de v0.17.0, partir d’un worktree propre et du clone du modèle
+positionné sur la version visée. Avant `copier update`, depuis la racine du projet, lancer
+`python -B <clone-du-modèle>/template/scripts/modele/migrer_agents.py`.
+Relire le diff de `AGENTS.md`, `CLAUDE.md` et `README.md`. Si le projet avait déjà les deux
+fichiers d’instructions, le script réunit les textes dans `AGENTS.md` avec une section
+à réconcilier. Résoudre les doublons et les contradictions dans la PR du projet.
+Les fichiers restent à la racine, où leurs liens relatifs gardent leur point de départ.
+Vérifier aussi les liens profonds vers les anciens titres depuis les autres documents.
+
+Valider ces trois fichiers par leurs chemins, puis lancer `copier update --vcs-ref <version>`.
+Le script et la mise à jour peuvent être rejoués sur la même version. Dans la PR, vérifier
+l’état, les commandes, les imports et le périmètre des règles de `.claude/rules/`. Les deux
+entrées sont semées. Éditer les consignes propres dans `AGENTS.md`, que Claude Code importe.
+Codex y trouve une demande de lire l’essentiel et les consignes locales. La méthode complète
+se consulte à l’étape qui la demande.

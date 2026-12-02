@@ -1293,12 +1293,16 @@ def test_memoire_avant_et_apres(memoire):
     a = len(memoire.claude.encode("utf-8"))
     b = len(METHODE_DU_PROJET.encode("utf-8"))
     e = len(ESSENTIEL.encode("utf-8"))
-    # `essentiel` a deux lettres de plus que `methode` ; le `CLAUDE.md` du test est en LF
+    from migrer_agents import CONSIGNE, ENTREE
+
+    taille_agents = len(CONSIGNE) + 1 + a - len(b"@docs/modele/methode.md\n")
+    taille_claude = len(ENTREE)
     assert lignes_de(memoire.lignes, "mem", "mémoire") == [
         f"{a + b} octets, budget {BUDGET} : CLAUDE.md {a}, docs/modele/methode.md {b}",
     ]
     assert lignes_de(memoire.lignes, "mem", "mémoire après la mise à jour") == [
-        f"{a + 2 + e} octets, budget {BUDGET} : CLAUDE.md {a + 2}, docs/modele/essentiel.md {e}",
+        (f"{taille_claude + e + taille_agents} octets, budget {BUDGET} : CLAUDE.md {taille_claude}, "
+        f"docs/modele/essentiel.md {e}, AGENTS.md {taille_agents}")
     ]
     # une information : le code reste celui d'un projet qui n'a rien à lire
     assert memoire.code == releve.EXIT_RIEN
@@ -1314,7 +1318,9 @@ def test_memoire_au_dela_du_budget_information(memoire, banc, faux, tmp_path):
     assert len(avant) == len(apres) == 1
     total = 30000 + len(METHODE_DU_PROJET.encode("utf-8"))
     assert avant[0].startswith(f"{total} octets, budget 22000, au-delà : ")
-    total = 30002 + len(ESSENTIEL.encode("utf-8"))
+    from migrer_agents import CONSIGNE, ENTREE
+
+    total = 30000 - len(entete) + len(CONSIGNE) + 1 + len(ENTREE) + len(ESSENTIEL.encode("utf-8"))
     assert apres[0].startswith(f"{total} octets, budget 22000, au-delà : ")
     # le même banc sans le dépassement rend le même code : le dépassement n'est pas à lire
     assert r.code == memoire.code == releve.EXIT_RIEN
@@ -1365,12 +1371,11 @@ def test_memoire_casse_du_projet(banc, faux, tmp_path):
 
 def test_memoire_apres_garde_le_cr(banc, faux, tmp_path):
     claude = "@docs/modele/methode.md\r\n# Mémoire\r\n"
-    a = len(claude.encode("utf-8"))
-    e = len(ESSENTIEL.encode("utf-8"))
+    from migrer_agents import CONSIGNE
+
     r = _relever_memoire(banc, faux, tmp_path, claude)
-    assert lignes_de(r.lignes, "mem", "mémoire après la mise à jour") == [
-        f"{a + 2 + e} octets, budget {BUDGET} : CLAUDE.md {a + 2}, docs/modele/essentiel.md {e}",
-    ]
+    taille = len(CONSIGNE) + 1 + len("# Mémoire\r\n".encode())
+    assert f"AGENTS.md {taille}" in lignes_de(r.lignes, "mem", "mémoire après la mise à jour")[0]
 
 
 def test_memoire_ne_cite_aucun_contenu(memoire):
@@ -1388,3 +1393,14 @@ def test_memoire_blob_illisible(banc, faux, tmp_path):
     assert "relevé : mem : non relevé : mémoire : erreur 500" in r.lignes
     assert not any(": mémoire : " in ligne and "octets" in ligne for ligne in r.lignes)
     assert r.code == releve.EXIT_A_LIRE
+
+
+def test_releve_codex_avant_et_apres(banc, faux, tmp_path):
+    sha_agents = "e" * 40
+    r = _relever_memoire(banc, faux, tmp_path, "@docs/modele/essentiel.md\n",
+                        entrees={"AGENTS.md": sha_agents},
+                        blobs={api("mem", "/git/blobs/" + sha_agents): contenu("Locale.\n")})
+    assert lignes_de(r.lignes, "mem", "mémoire Codex")[0].startswith("8 octets,")
+    apres = lignes_de(r.lignes, "mem", "mémoire Codex après la mise à jour")[0]
+    assert "AGENTS.md " in apres and "docs/modele/essentiel.md " in apres
+    assert "CLAUDE.md " not in apres

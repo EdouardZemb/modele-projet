@@ -1647,7 +1647,7 @@ def test_documentation_md(tmp_path, env_isole):
         *DOCUMENTATION_ET_DOCSTRING,
         # seul un dépôt de la cible `donnees` n'a pas de registre à lui (revue finale du lot 17)
         (
-            "Dans un dépôt de la cible `donnees`, `CLAUDE.md` dit ce que le dépôt porte, et ses "
+            "Dans un dépôt de la cible `donnees`, `AGENTS.md` dit ce que le dépôt porte, et ses "
             "leçons vont au registre du dépôt de code."
         ),
         (
@@ -1681,9 +1681,9 @@ def test_documentation_md(tmp_path, env_isole):
     # loin porte la ligne de la première étiquette.
     blocs = [bloc.group(0) for bloc in CLOTURE.finditer(texte)]
     assert "/releases" not in blocs[0]
-    assert "L'état du projet est dans [CLAUDE.md](CLAUDE.md#état)." in blocs[0]
+    assert "L'état du projet est dans [AGENTS.md](AGENTS.md#état)." in blocs[0]
     premiere_etiquette = (
-        "L'état du projet est dans [CLAUDE.md](CLAUDE.md#état), les versions dans "
+        "L'état du projet est dans [AGENTS.md](AGENTS.md#état), les versions dans "
         "[les publications](https://github.com/<compte>/<nom>/releases)."
     )
     assert any(premiere_etiquette in bloc for bloc in blocs[1:])

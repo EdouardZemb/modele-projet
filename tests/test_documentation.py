@@ -1742,3 +1742,13 @@ def test_confidentialite_importee_a_l_appel_seulement():
         check=True,
     )
     assert r.stdout.strip() == "False", r.stdout + r.stderr
+
+
+def test_carte_migree_et_etat(tmp_path):
+    ecrire(tmp_path, README_md=README + "[projet](AGENTS.md)\n", CLAUDE_md="@AGENTS.md\n",
+           AGENTS_md=etat(41) + "\n## Ce qui fait foi\n\n[Notice](NOTICE.md)\n",
+           NOTICE_md="# Notice\n")
+    assert not d.carte(tmp_path)[1]
+    assert d.etat_trop_long(tmp_path)[0].startswith("AGENTS.md : « État » de 41")
+    (tmp_path / "AGENTS.md").unlink()
+    assert "carte : AGENTS.md absent" in d.carte(tmp_path)[0]
