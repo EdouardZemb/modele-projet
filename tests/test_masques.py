@@ -669,6 +669,7 @@ def fichiers(rendu: Path) -> list[str]:
 # Tout autre semé est examiné : un semé neuf sous `deploiement/` doit l'être, ou s'ajouter ici.
 SEMES_DU_PROJET = {
     "CLAUDE.md",
+    "AGENTS.md",
     "README.md",
     "LICENSE",
     ".gitattributes",

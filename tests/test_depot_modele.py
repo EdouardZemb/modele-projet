@@ -1111,8 +1111,8 @@ def test_sops_a_le_meme_epinglage_dans_l_epreuve_et_dans_le_job_tests():
 
 
 def test_claude_md_du_depot_modele():
-    premiere = (RACINE / "CLAUDE.md").read_text(encoding="utf-8").splitlines()[0]
-    assert premiere == "@template/docs/modele/essentiel.md"
+    entree = (RACINE / "CLAUDE.md").read_text(encoding="utf-8").splitlines()
+    assert entree == ["@template/docs/modele/essentiel.md", "@AGENTS.md"]
     texte = (RACINE / "AGENTS.md").read_text(encoding="utf-8")
     # L'invariant 4 étend la règle de Jinja à l'essentiel ; « Ce qui fait foi » le dit à côté de
     # la méthode.
@@ -1823,7 +1823,7 @@ def test_liste_d_alignement():
         assert fragment in texte, fragment
     a_plat = " ".join(texte.split())
     for regle in (
-        # lot 20 : l'« État » de `CLAUDE.md` se réécrit au présent, en 40 lignes
+        # lot 20 : l'« État » de `AGENTS.md` se réécrit au présent, en 40 lignes
         (
             "L'« État » au présent, 40 lignes non vides au plus : le passé va aux publications ou "
             "au journal des versions (`docs/modele/documentation.md`, « L'« État » et le journal »)."
@@ -1858,7 +1858,7 @@ def test_liste_d_alignement():
             "« Licence » du README nomme la licence du fichier."
         ),
         # le lancement local ne dit ce que dira la CI qu'une fois tout indexé et validé
-        "dit ce que la CI dira, LICENSE indexé, README et `CLAUDE.md` validés",
+        "dit ce que la CI dira, LICENSE indexé, README, `AGENTS.md` et `CLAUDE.md` validés",
     ):
         assert regle in a_plat, regle
     assert "ne lit pas `instance/`" not in a_plat
@@ -2007,7 +2007,7 @@ def test_liste_d_alignement():
         "section « Écarts à la spec » : l'écrire à la main dans le corps, `## Écarts à la spec` "
         "puis « Aucun. », ou les écarts"
     ) in sept
-    for lien in ("CLAUDE.md", "README.md"):
+    for lien in ("AGENTS.md", "README.md"):
         assert "docs/aligner.md" in (RACINE / lien).read_text(encoding="utf-8"), lien
 
 

@@ -186,12 +186,12 @@ registre du dépôt de code.
 
 ## L'« État » et le journal
 
-- l'« État » de `CLAUDE.md` dit le présent : l'étape en cours, la dernière chose faite, la
+- l'« État » de `AGENTS.md` dit le présent : l'étape en cours, la dernière chose faite, la
   prochaine, ce qui est en service ; 40 lignes non vides au plus, que le démarrage d'une session
   vérifie (voir « L'« État » trop long », sous « Les contrôles ») ; il compte dans le budget de la
   mémoire de `CLAUDE.md` (voir « La mémoire de CLAUDE.md », sous « Les contrôles ») ;
 - l'histoire d'un lot clos va dans `docs/`, ou au journal des versions : ni l'« État » ni
-  `CLAUDE.md` ne la gardent ;
+  `AGENTS.md` ne la gardent ;
 - le passé va aux publications, que GitHub tient à chaque étiquette ; un projet sans étiquette, ou
   qui veut garder son histoire lisible, tient un journal, `CHANGELOG.md` à la racine, lié depuis
   « Ce qui fait foi », comme l'exige la carte de la racine ;
@@ -204,7 +204,7 @@ registre du dépôt de code.
 | Texte | Forme | Qui le lit | Qui le tient | Quand on le relit |
 |---|---|---|---|---|
 | README | accueil | un visiteur, Edouard | la session | à la clôture de chaque lot |
-| `CLAUDE.md` | référence | une session | la session | à la PR qui change une règle |
+| `AGENTS.md` | référence | une session | la session | à la PR qui change une règle |
 | journal des versions (`CHANGELOG.md`) | référence | une session, Edouard | la session | à chaque étiquette ou clôture |
 | `docs/modele/essentiel.md` | guide et référence | une session | le modèle | à chaque lot du modèle |
 | `docs/modele/methode.md` | guide et référence | une session | le modèle | à chaque lot du modèle |
@@ -266,7 +266,7 @@ d'`exploitation.md` et de `LICENSE`.
 - **`LICENSE`** : changer de licence, c'est réécrire `LICENSE`, jamais le supprimer ni le renommer.
   Un `LICENSE.md` ferait deux licences à la mise à jour suivante. En nature `code`, la CI refuse un
   `LICENSE` absent ou vide.
-- **Un plan** se supprime à la clôture du lot, après le report dans `CLAUDE.md` ou dans un ADR de ce
+- **Un plan** se supprime à la clôture du lot, après le report dans `AGENTS.md` ou dans un ADR de ce
   qui doit survivre.
 - **Un ADR** ne se supprime pas : il s'amende ou se remplace, d'après la règle de « Les ADR ».
 - **Un fichier géré**, sous `docs/modele/`, ne se retire pas du projet : un défaut se corrige dans
@@ -342,7 +342,7 @@ Dans un projet migré, l’état, les commandes et « Ce qui fait foi » réside
 `AGENTS.md`. Le README lie les deux entrées. Le contrôle mesure séparément les lectures
 de Claude et les lectures prescrites à Codex. La ligne « mémoire Codex » compte
 `AGENTS.md`, l’essentiel, les imports et les règles locales prescrites, chacun une fois.
-Le budget de 22 000 octets s’applique à chaque total. Son dépassement avertit (#171).
+Le budget de 22 000 octets s’applique à chaque total. Son dépassement avertit.
 
 Claude Code charge au démarrage `CLAUDE.md`, `.claude/CLAUDE.md` et les `.md` de
 `.claude/rules/`, avec chaque fichier qu'ils importent par `@chemin`, imports d'imports compris :
@@ -454,10 +454,10 @@ sème à neuf.
 
 #### L'« État » trop long
 
-Le hook lit `CLAUDE.md`, à la racine : ses sections de niveau 2 dont le titre est « État » (comparé
+Le hook lit la source du projet à la racine, `AGENTS.md` après migration et `CLAUDE.md` avant : ses sections de niveau 2 dont le titre est « État » (comparé
 en NFC, sans égard à la casse), chacune jusqu'au titre suivant de niveau 1 ou 2. Plusieurs sections
 « État » s'additionnent. Il compte les lignes non vides, telles qu'elles sont : le code, les
-commentaires et les sous-titres comptent, puisque `CLAUDE.md` se charge en entier ; une ligne
+commentaires et les sous-titres comptent, puisque la source se lit en entier ; une ligne
 d'espaces est vide. Le seuil est de 40 lignes : 40 ne donnent rien, 41 donnent le constat. Un
 `CLAUDE.md` absent, ou sans section « État », ne donne rien : celui de la cible `donnees` n'en a
 pas.
@@ -504,7 +504,7 @@ Chacun nomme la première ligne touchée, un numéro du fichier à partir de 1. 
 ont la même sorte, il finit par `(et 1 autre ligne)` ou `(et <k> autres lignes)`.
 
 Y répondre en retirant la copie, ou en renvoyant à la source qui la tient : les publications pour
-une version, `CLAUDE.md` pour l'état.
+une version, `AGENTS.md` pour l'état.
 
 Ses limites, dont la liste n'est pas close : un futur dit autrement (« va ajouter », « est
 prévu ») ; un mot qui date absent de la liste ; une version à deux nombres (`v1.2`) ; un arbre
@@ -564,8 +564,8 @@ carte le refuse déjà. Ses constats, un par sorte et un par import, dans cet or
 - `mémoire : import absent : <chemin> (depuis <fichier>)` ;
 - `mémoire : import hors du dépôt : <texte> (depuis <fichier>)`.
 
-Y répondre comme la CI : réduire `CLAUDE.md`, ou retirer l'import qui ne mène à rien. Le premier
-constat d'un projet né avant l'essentiel est attendu : la première ligne de son `CLAUDE.md` importe
+Y répondre comme la CI : réduire les consignes du projet, ou retirer l'import qui ne mène à rien. Le premier
+constat d'un projet né avant l'essentiel est attendu : la première ligne de son `AGENTS.md` importe
 encore la méthode entière, `@docs/modele/methode.md`, qu'il remplace par
 `@docs/modele/essentiel.md` (un fichier semé, que `copier update` ne retouche pas).
 

@@ -145,9 +145,8 @@ Le cadrage est dans `docs/cadrage.md` ; ce que les lots ont appris, dans `docs/r
   ouvre cet intervalle pour tous les projets, chacun comparé au modèle à sa version : il compare les
   fichiers gérés que le modèle a changés depuis cette étiquette, et un fichier géré que le modèle
   n'a pas changé depuis elle n'est pas comparé, quelle que soit l'étiquette. Ce n'est donc pas un
-  inventaire complet des fichiers gérés. Pour chaque projet, une dernière rubrique donne la mémoire
-  de son `CLAUDE.md` (octets par fichier, budget) telle qu'elle est et telle qu'elle sera après sa
-  mise à jour : une information, jamais une cause du code 1, sans aucun contenu. `--prs N`, de 1 à
+  inventaire complet des fichiers gérés. Pour chaque projet, le relevé mesure les lectures de Claude et de Codex
+  (octets par fichier, budget), avant et après la migration des consignes : une information, jamais une cause du code 1, sans aucun contenu. `--prs N`, de 1 à
   100, dit combien de PR récentes passent par les deux `texte_pr.py` (50 par défaut).
   `tests/test_releve.py` l'éprouve contre un faux `gh`.
 - `python -B poste/consommation.py [--jours N]` : la consommation des sessions de Claude Code du

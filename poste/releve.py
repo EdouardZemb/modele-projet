@@ -161,7 +161,7 @@ _FAUX = frozenset({"", "false", "no", "off", "0", "null", "~"})
 
 
 def _script_memoire(nom):
-    """`documentation.py` du clone de ce script, chargé sous un nom à lui, sans écrire de cache."""
+    """Le script du clone, chargé sous un nom à lui, sans écrire de cache."""
     chemin = Path(__file__).resolve().parent.parent / SCRIPTS / f"{nom}.py"
     spec = importlib.util.spec_from_file_location(f"releve_{nom}", chemin)
     module = importlib.util.module_from_spec(spec)
@@ -889,7 +889,7 @@ class _Releve:
             if chemin == "AGENTS.md":
                 return projetes
             if chemin == doc.MEMOIRE:
-                return self.migration.ENTREE
+                return claude if claude.splitlines() == self.migration.ENTREE.splitlines() else self.migration.ENTREE
             if chemin.startswith("docs/modele/"):
                 r = _git(self.clone, "show", f"HEAD:template/{chemin}")
                 return r.stdout if r.returncode == 0 else None

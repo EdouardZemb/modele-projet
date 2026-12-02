@@ -664,7 +664,10 @@ def carte(racine: Path) -> tuple[list[str], bool]:
     par_le_readme = _cibles(readme or "", racine)
     migre = "@AGENTS.md" in (claude or "").splitlines()
     nom_source = "AGENTS.md" if migre else "CLAUDE.md"
-    source = _lire(racine, nom_source, noms) if migre else claude
+    agents = _lire(racine, "AGENTS.md", noms)
+    source = agents if migre else claude
+    if not migre and (agents or "").startswith("Lire [l’essentiel](docs/modele/essentiel.md)"):
+        absents.append("carte : réconcilier les entrées avec migrer_agents.py (voir la méthode)")
     if migre and source is None:
         absents.append("carte : AGENTS.md absent")
     foi = section(source or "", CE_QUI_FAIT_FOI) or ""

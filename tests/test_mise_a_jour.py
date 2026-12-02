@@ -103,11 +103,15 @@ def test_mise_a_jour_sans_changement(tmp_path, env_isole):
 
 
 LIGNE_GABARIT = "Ligne ajoutée au gabarit en v0.0.2"
-SEMES_RETOUCHES = ("template/CLAUDE.md.jinja", "template/docs/{% if cible != 'donnees' %}registre.md{% endif %}")
+SEMES_RETOUCHES = (
+    "template/CLAUDE.md.jinja",
+    "template/AGENTS.md.jinja",
+    "template/docs/{% if cible != 'donnees' %}registre.md{% endif %}",
+)
 
 
 def _modele_v2(modele, env):
-    """Une v0.0.2 qui ajoute une ligne aux gabarits de deux semés : ils ne doivent pas l'accueillir."""
+    """Une v0.0.2 qui ajoute une ligne aux gabarits des semés : ils ne doivent pas l'accueillir."""
     for gabarit in SEMES_RETOUCHES:
         with (modele / gabarit).open("a", encoding="utf-8", newline="\n") as f:
             f.write(f"\n{LIGNE_GABARIT}\n")
@@ -139,6 +143,7 @@ def test_passage_en_cible_serveur(tmp_path, env_isole):
     _retoucher(projet / "CLAUDE.md", projet / "docs/registre.md")
     git(projet, env, "commit", "-q", "-am", "semés retouchés par le projet")
     claude = (projet / "CLAUDE.md").read_bytes()
+    agents = (projet / "AGENTS.md").read_bytes()
     registre = (projet / "docs/registre.md").read_bytes()
     assert LIGNE_PROJET.encode() in claude
     assert not (projet / "deploiement").exists()
@@ -160,6 +165,7 @@ def test_passage_en_cible_serveur(tmp_path, env_isole):
     assert not (projet / "deploiement/env").exists()
     assert (projet / "docs/modele/decisions/M-0003-contrat-de-l-image.md").is_file()
     assert (projet / "CLAUDE.md").read_bytes() == claude
+    assert (projet / "AGENTS.md").read_bytes() == agents
     assert (projet / "docs/registre.md").read_bytes() == registre
     assert LIGNE_GABARIT not in (projet / "CLAUDE.md").read_text(encoding="utf-8")
     assert LIGNE_GABARIT not in (projet / "docs/registre.md").read_text(encoding="utf-8")
@@ -188,6 +194,7 @@ def test_retour_en_cible_aucune(tmp_path, env_isole):
         projet / "deploiement/projet.env", lib, projet / "CLAUDE.md", projet / "docs/registre.md"
     )
     claude = (projet / "CLAUDE.md").read_bytes()
+    agents = (projet / "AGENTS.md").read_bytes()
     registre = (projet / "docs/registre.md").read_bytes()
     git(projet, env, "commit", "-q", "-am", "retouches du projet")
     _modele_v2(modele, env)
@@ -211,6 +218,7 @@ def test_retour_en_cible_aucune(tmp_path, env_isole):
     assert not (projet / "docs/exploitation.md").exists()
     # Les semés qui ne sont pas propres à la cible survivent, retouches comprises.
     assert (projet / "CLAUDE.md").read_bytes() == claude
+    assert (projet / "AGENTS.md").read_bytes() == agents
     assert (projet / "docs/registre.md").read_bytes() == registre
     assert LIGNE_GABARIT not in (projet / "CLAUDE.md").read_text(encoding="utf-8")
     assert LIGNE_GABARIT not in (projet / "docs/registre.md").read_text(encoding="utf-8")
@@ -784,6 +792,18 @@ def test_migration_des_agents_depuis_v017(tmp_path, env_isole, collision):
     _sans_conflit(projet)
     agents = (projet / "AGENTS.md").read_text(encoding="utf-8")
     assert propres in agents
+    readme = (projet / "README.md").read_text(encoding="utf-8")
+    assert "(AGENTS.md#état)" in readme and "(AGENTS.md#commandes)" in readme
+    assert "(CLAUDE.md#" not in readme
+    doc = [sys.executable, "-B", "scripts/modele/documentation.py"]
+    subprocess.run(doc, cwd=projet, env=env, check=True)
+    controle = subprocess.run([*doc, "--memoire"], cwd=projet, env=env, check=True,
+                              capture_output=True, encoding="utf-8")
+    assert "import absent" not in controle.stdout
+    totaux = [ligne for ligne in controle.stdout.splitlines() if "octets, budget" in ligne]
+    assert len(totaux) == 2
+    for total in totaux:
+        assert "docs/locale.md " in total and ".claude/rules/locale.md " in total
     assert ("Instruction preexistante." in agents) == collision
     assert regle.read_bytes() == b"Regle conditionnelle.\n"
     assert "@AGENTS.md" in (projet / "CLAUDE.md").read_text(encoding="utf-8").splitlines()
@@ -793,3 +813,17 @@ def test_migration_des_agents_depuis_v017(tmp_path, env_isole, collision):
     subprocess.run(commande, cwd=projet, env=env, check=True)
     copier.run_update(projet, vcs_ref="v0.18.0-test", defaults=True, overwrite=True, quiet=True)
     assert git(projet, env, "status", "--porcelain") == ""
+
+
+def test_migration_adaptateur_personnalise(tmp_path):
+    import migrer_agents as migration
+
+    (tmp_path / ".copier-answers.yml").write_bytes(b"{}\n")
+    fichiers = {"CLAUDE.md": migration.ENTREE + b"\n@docs/extra.md\n",
+                "AGENTS.md": migration.CONSIGNE + b"\nInstruction locale.\n",
+                "README.md": b"# Projet\n"}
+    for nom, contenu in fichiers.items():
+        (tmp_path / nom).write_bytes(contenu)
+    with pytest.raises(ValueError, match="réconcilier"):
+        migration.migrer(tmp_path)
+    assert all((tmp_path / nom).read_bytes() == contenu for nom, contenu in fichiers.items())

@@ -29,7 +29,7 @@ Ils s'ajoutent à ceux du projet.
 - Le test d'abord : il est écrit, il échoue, puis le code le fait passer. Un test qui garde une
   valeur est éprouvé par un mutant : la valeur changée le fait échouer. Un contrôle qui dépend du
   comportement d'un outil a un test sur le cas limite que cet outil traite autrement.
-- « Fini » : tests verts, CI verte, `CLAUDE.md` et ADR à jour, déployé, vérifié là où
+- « Fini » : tests verts, CI verte, `AGENTS.md` et ADR à jour, déployé, vérifié là où
   l'application sert (sur un téléphone Android pour une application mobile).
 - Ne jamais relancer `texte-pr` : une relance relit le titre et le corps d'origine. Pour relire le
   texte d'une PR, on retouche son titre ou son corps.
@@ -78,14 +78,15 @@ Dans `docs/modele/methode.md`, avant de :
 - toucher à un dépôt de données, à la nature d'un dépôt, à son passage en public, à la chaîne de
   déploiement ou au staging : « Dépôt de code, dépôt de données », et les paragraphes qui le
   suivent dans « Les garde-fous » ;
-- mettre à jour depuis le modèle, ou changer de cible : « Les fichiers gérés par le modèle » ;
+- mettre à jour depuis le modèle, ou changer de cible : « Les fichiers gérés par le modèle »,
+  dont la migration des consignes avant Copier ;
 - juger les garde-fous qu'une application doit avoir : « Les familles de garde-fous de
   l'écosystème ».
 
 « Les worktrees », « Fini », « Les commits », « Les questions groupées » et « Les invariants
 communs » sont dits plus haut ; leur section les détaille.
 
-Dans `docs/modele/documentation.md`, avant d'écrire le README, l'État de `CLAUDE.md` ou un ADR,
+Dans `docs/modele/documentation.md`, avant d'écrire le README, l'État de `AGENTS.md` ou un ADR,
 ou de retirer un texte : « Le README », « L'« État » et le journal », « Les ADR », « Retirer un
 texte » ; pour répondre à l'avertissement de la mémoire : « La mémoire de CLAUDE.md (avertit en
 CI) ».

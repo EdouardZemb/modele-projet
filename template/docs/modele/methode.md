@@ -15,7 +15,7 @@ demande. Un défaut se corrige dans `modele-projet`, pour tous les projets.
 3. Une ou plusieurs PR d'implémentation.
 4. Une PR de revue finale.
 5. Une PR de clôture : elle **supprime le plan** (dans un lot en tranches, le plan maître et les
-   plans de tranche), reporte dans `CLAUDE.md`, au présent, ou dans un ADR ce qui doit survivre,
+   plans de tranche), reporte dans `AGENTS.md`, au présent, ou dans un ADR ce qui doit survivre,
    relit le README d'après `docs/modele/documentation.md`, et porte au registre du dépôt les leçons
    du lot encore sans ligne ; un dépôt de la cible `donnees`, qui n'a pas de registre à lui, les
    porte au registre de son dépôt de code (voir « Le registre »). Elle seule porte « Closes #N »,
@@ -68,7 +68,7 @@ tiret cadratin (`—`) ou demi-cadratin (`–`), entouré d'espaces.
   ou un défaut que reçoit un autre lieu,
   `- <décision> — <où elle arrive> — <comment c'est vérifié>`, trois morceaux non vides et libres.
   Trois sortes de lieux en exemples, sans qu'aucune soit imposée : un projet né du modèle (sa règle
-  de protection, ses plans, ses textes, les règles de son `CLAUDE.md`) ; un autre chemin
+  de protection, ses plans, ses textes, les règles de son `AGENTS.md`) ; un autre chemin
   d'exécution (un retour arrière, un geste à la main, un envoi direct) ; un autre environnement
   (un autre shell : PowerShell, Git Bash lancé par `!`, le `dash` du runner ; la CI ou le poste ;
   Windows ou Linux). « Aucun. » ne s'écrit que si le plan ne change rien qu'un autre lieu reçoive ;
@@ -102,7 +102,7 @@ unités que des titres `### Tranche N` ; chaque tranche qui le demande a son pro
 - Seule la PR de clôture du lot clôt le lot : la clôture d'une tranche, dans son plan, ne supprime
   pas ce plan et ne ferme pas l'issue ; la PR de clôture du lot supprime le plan maître et les
   plans de tranche, porte « Closes #N » et nomme sa tête relue. Comme toute PR de clôture, elle
-  porte aussi au registre les leçons du lot, relit le README et reporte dans `CLAUDE.md` ou dans un
+  porte aussi au registre les leçons du lot, relit le README et reporte dans `AGENTS.md` ou dans un
   ADR ce qui doit survivre : la tranche de clôture du plan maître nomme ces gestes.
 - Les cas limites des expressions, sans égard à la casse : le mot « tranche » suivi d'un nombre
   cite une tranche dans un plan maître, même quand c'est le verbe
@@ -124,7 +124,7 @@ nomme :
 
 - le plan supprimé : un mot qui commence par `supprim` ou `suppress` (supprime, supprimé,
   suppression) ;
-- `CLAUDE.md` ou un ADR : `CLAUDE.md`, point compris, ou le mot `ADR` ;
+- `AGENTS.md` ou un ADR : `AGENTS.md` (anciennement `CLAUDE.md`), point compris, ou le mot `ADR` ;
 - le README : le mot `README` ;
 - les leçons du lot : le mot `leçon`, `leçons`, `constat` ou `constats` ;
 - la fermeture de l'issue : le mot `Closes`, le mot `Fixes`, ou `ferme l'issue` ;
@@ -209,7 +209,7 @@ Un sujet = un worktree, dans `<nom>.worktrees\<sujet>`, jamais à côté du dép
 
 ## « Fini »
 
-Tests verts, CI verte, `CLAUDE.md` et ADR à jour, déployé, vérifié là où l'application sert (sur un
+Tests verts, CI verte, `AGENTS.md` et ADR à jour, déployé, vérifié là où l'application sert (sur un
 téléphone Android pour une application mobile).
 
 ## Les commits
@@ -249,7 +249,7 @@ sessions à distance.
 | hook git `commit-msg` | format Conventional Commits, confidentialité du message |
 | hook git `pre-push` | refus d'envoyer sur la branche principale |
 | hook Claude `PreToolUse` (outils `Bash`, `PowerShell`, `Monitor`, et tout outil MCP qui porte une commande) | bloque `git push` vers la branche principale, tout force-push vers elle, `--no-verify`, toute modification de `core.hooksPath` sauf la réparation `git config core.hooksPath .githooks` (variables `GIT_CONFIG_*` comprises), `gh pr merge` tant que les contrôles ne sont pas tous verts (et toute fusion en mode `edouard`), `gh pr merge --admin`, l'envoi d'une étiquette (`git push --tags`, `--follow-tags`, un refspec `refs/tags/…`, `v1.2.3` ou `donnees-…`) et toute écriture de publication (`gh release` hors `view`, `list`, `download` ; l'API `…/releases`), les alias et extensions de `gh`, ce qui affiche le jeton de `gh` ou les identifiants de git (`gh auth token`, `gh auth status --show-token`, `gh auth git-credential`, `git credential fill`, `git credential-manager get`), et l'effacement, le déplacement ou le renommage de `.githooks` et de `scripts/modele` (`rm`, `mv`, `Remove-Item`, `git rm`…). Il refuse aussi les écritures par l'API : les fusions (`…/merge`), les références de git (`git/refs`), les contenus (`…/contents/`), les règles et protections de branche (`…/rulesets`, `…/protection`), les objets de git (`git/commits`, `git/trees`, `git/tags`), la mise à jour d'une branche (`…/update-branch`) et les publications (`…/releases`) ; les lectures passent. Il lit aussi les substitutions `$(…)`, même entre guillemets, les blocs PowerShell (`try { … }`, `& { … }`, `% { … }`) et ses affectations (`$x = …`), le texte d'une here-string (`bash <<< '…'`) passée à un interprète, et les enveloppes (`timeout`, `nice -n`, `env -C`, `env -S`, `exec -a`, `Start-Process`, `Start-Process -WorkingDirectory`, `Invoke-Expression`…). Après un retour de dossier qu'il ne suit pas (`cd -`, `cd ~`, `popd`, `Pop-Location`), la branche courante est illisible : un `git push` doit alors nommer sa branche |
-| hook Claude `SessionStart` (au démarrage et à la reprise) | affiche ce qui est rouge sur GitHub : les exécutions de la branche principale, les PR ouvertes et les workflows désactivés. Il ne bloque jamais. Il signale aussi un gabarit resté vide que le README lie, un README qui ne lie aucun document du dépôt, un « État » de `CLAUDE.md` de plus de 40 lignes, une mémoire au-delà du budget, un import absent ou hors du dépôt, et, dans le README, une copie qui se périme (une version, une heure, un arbre de fichiers, un lot au futur) ou une issue citée. Ce que n'importe qui écrit depuis un fork n'entre pas dans le contexte de Claude : les exécutions de PR (`pull_request…`) sont écartées, et une PR ou un workflow venus d'ailleurs que le dépôt s'affichent sans le texte qu'ils portent. Une PR d'un fork paraît ainsi sans titre ni nom de contrôle, un workflow absent de la copie, sans son nom |
+| hook Claude `SessionStart` (au démarrage et à la reprise) | affiche ce qui est rouge sur GitHub : les exécutions de la branche principale, les PR ouvertes et les workflows désactivés. Il ne bloque jamais. Il signale aussi un gabarit resté vide que le README lie, un README qui ne lie aucun document du dépôt, un « État » de `AGENTS.md` de plus de 40 lignes, une mémoire au-delà du budget, un import absent ou hors du dépôt, et, dans le README, une copie qui se périme (une version, une heure, un arbre de fichiers, un lot au futur) ou une issue citée. Ce que n'importe qui écrit depuis un fork n'entre pas dans le contexte de Claude : les exécutions de PR (`pull_request…`) sont écartées, et une PR ou un workflow venus d'ailleurs que le dépôt s'affichent sans le texte qu'ils portent. Une PR d'un fork paraît ainsi sans titre ni nom de contrôle, un workflow absent de la copie, sans son nom |
 | CI de base | gitleaks examine les commits de chaque PR et de chaque envoi, et tout l'historique chaque semaine et à la demande (`modele-historique.yml`) ; la porte relit aussi l'historique d'un dépôt de code chaque semaine (`modele-historique.yml`), à côté de gitleaks, et refuse tout constat absent de `.github/constats-acceptes.txt` ; confidentialité du diff et des messages de commit ; format des commits ; le garde de Claude **et les signaux** toujours branchés dans `.claude/settings.json` ; la licence et la carte de la racine (`scripts/modele/documentation.py`) ; la mémoire de `CLAUDE.md` (lui, `.claude/CLAUDE.md`, `.claude/rules/` et ce qu'ils importent) dans un budget en octets (`scripts/modele/documentation.py --memoire`), qui avertit, puis refusera le dépassement ; actions épinglées par SHA |
 | workflow `texte-pr` | `modele-texte-pr.yml`, seul à écouter `edited` : il relit le texte de chaque PR à son ouverture, à chaque envoi et à chaque retouche de son titre ou de son corps. La confidentialité et le format du titre et du corps, puis la section des écarts à la spec et la tête relue d'une PR qui ferme une issue (`scripts/modele/texte_pr.py`, voir plus bas). Son job, `texte-pr`, est un contrôle requis par la règle de protection d'un dépôt public ; dans un dépôt privé, qui n'a pas de règle, le garde le lit avant une fusion en mode `session` |
 | CI de base, étape « Les plans (.claude/plans) » | sur chaque plan de `.claude/plans/` que la PR ajoute ou modifie, `scripts/modele/plan.py` vérifie les quatre sections (voir « Les outils »), puis, d'un plan neuf ou qui porte « Effets cherchés », l'unité de clôture et ses gestes, ou la ligne `Plan maître :` ou `Hors lot :` qui l'en dispense (voir « La clôture d'un plan ») : un plan ajouté, renommé compris, en entier, par `--neuf`, chaque fichier du dépôt cité ouvert, un lieu d'un autre dépôt restant « non vérifié », sans refus ; un plan modifié sans ouvrir les fichiers cités, ses numéros de ligne dérivant avec le code. Au push sur la branche principale, un plan ajouté se vérifie aussi sans ouvrir les fichiers cités, ses lieux vérifiés à la PR, lui aussi par `--neuf`. Sur une base nulle, rien n'est contrôlé. L'étape précède celle de la licence et de la carte de la racine |
@@ -523,6 +523,28 @@ serait la commande. Écrire le texte dans un fichier, puis `git commit -F <fichi
 Dans un fichier géré, un conflit de `copier update` se résout toujours en faveur du modèle. Les PR
 Dependabot qui y montent une version d'action se fusionnent normalement.
 
+### Migrer les consignes communes aux agents
+
+Dans un projet issu de v0.17.0, partir d’un worktree propre et du clone du modèle
+positionné sur la version visée. Avant `copier update`, depuis la racine du projet, lancer
+`python -B <clone-du-modèle>/template/scripts/modele/migrer_agents.py`.
+Relire le diff de `AGENTS.md`, `CLAUDE.md` et `README.md`. Si le projet avait déjà les deux
+fichiers d’instructions, le script réunit les textes dans `AGENTS.md` avec une section
+à réconcilier. Résoudre les doublons et les contradictions dans la PR du projet.
+Les fichiers restent à la racine, où leurs liens relatifs gardent leur point de départ.
+Vérifier aussi les liens profonds vers les anciens titres depuis les autres documents.
+
+Valider ces trois fichiers par leurs chemins, puis lancer `copier update --vcs-ref <version>`.
+Si Copier a déjà semé une entrée sans migrer l’ancienne, exécuter le script et relire
+la section à réconcilier pour retirer les consignes du gabarit qui font double emploi.
+Si l’entrée Claude importe déjà `AGENTS.md` et garde d’autres lignes, le script demande de
+réconcilier ces ajouts dans la PR avant de rétablir les deux imports.
+Le script et la mise à jour peuvent être rejoués sur la même version. Dans la PR, vérifier
+l’état, les commandes, les imports et le périmètre des règles de `.claude/rules/`. Les deux
+entrées sont semées. Éditer les consignes propres dans `AGENTS.md`, que Claude Code importe.
+Codex y trouve une demande de lire l’essentiel et les consignes locales. La méthode complète
+se consulte à l’étape qui la demande.
+
 ## Le registre
 
 `docs/registre.md` porte une ligne par constat :
@@ -562,21 +584,3 @@ le dépôt », par la séparation du code et des données (M-0006) et par la por
 **Le test d'isolation des chemins de données reste une obligation du projet**, écrit avec l'outil de
 sa stack, comme la mutation : chaque chemin de données d'un dépôt de code est redirigé vers des
 fixtures, et un test garde-fou le vérifie.
-
-### Migrer les consignes communes aux agents
-
-Dans un projet issu de v0.17.0, partir d’un worktree propre et du clone du modèle
-positionné sur la version visée. Avant `copier update`, depuis la racine du projet, lancer
-`python -B <clone-du-modèle>/template/scripts/modele/migrer_agents.py`.
-Relire le diff de `AGENTS.md`, `CLAUDE.md` et `README.md`. Si le projet avait déjà les deux
-fichiers d’instructions, le script réunit les textes dans `AGENTS.md` avec une section
-à réconcilier. Résoudre les doublons et les contradictions dans la PR du projet.
-Les fichiers restent à la racine, où leurs liens relatifs gardent leur point de départ.
-Vérifier aussi les liens profonds vers les anciens titres depuis les autres documents.
-
-Valider ces trois fichiers par leurs chemins, puis lancer `copier update --vcs-ref <version>`.
-Le script et la mise à jour peuvent être rejoués sur la même version. Dans la PR, vérifier
-l’état, les commandes, les imports et le périmètre des règles de `.claude/rules/`. Les deux
-entrées sont semées. Éditer les consignes propres dans `AGENTS.md`, que Claude Code importe.
-Codex y trouve une demande de lire l’essentiel et les consignes locales. La méthode complète
-se consulte à l’étape qui la demande.

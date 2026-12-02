@@ -59,6 +59,11 @@ Les réponses à choix, que Copier enregistre dans `.copier-answers.yml` :
 
 ### Mettre à jour un projet
 
+Si les consignes propres sont encore dans `CLAUDE.md`, préparer leur migration avant Copier.
+Depuis le worktree du projet, utiliser le script du clone du modèle à la version visée.
+La [procédure de migration](template/docs/modele/methode.md#migrer-les-consignes-communes-aux-agents)
+décrit la réconciliation d’un `AGENTS.md` préexistant et le commit de préparation.
+
 Dans le projet, sur une branche :
 
 ```sh

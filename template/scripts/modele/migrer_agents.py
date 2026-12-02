@@ -1,5 +1,6 @@
 """Préparer les consignes dans le projet avant sa mise à jour Copier depuis v0.17.0."""
 
+import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -21,6 +22,8 @@ def preparer(claude: bytes, agents: bytes | None) -> bytes:
         if agents is None:
             raise ValueError("CLAUDE.md importe AGENTS.md, qui manque.")
         return agents
+    if b"@AGENTS.md" in claude.splitlines():
+        raise ValueError("CLAUDE.md importe déjà AGENTS.md : réconcilier ses ajouts dans la PR.")
     premiere, _, suite = claude.removeprefix(b"\xef\xbb\xbf").partition(b"\n")
     corps = suite if premiere.rstrip(b"\r") in (
         f"@{ESSENTIEL}".encode(), b"@docs/modele/methode.md"
@@ -73,6 +76,7 @@ def migrer(racine: Path) -> None:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
     try:
         migrer(Path.cwd())
     except (OSError, ValueError) as erreur:

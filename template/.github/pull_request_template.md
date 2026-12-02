@@ -14,7 +14,7 @@ Aucun.
 
 - [ ] Tests verts
 - [ ] CI verte
-- [ ] `CLAUDE.md` et ADR à jour si la PR change une règle ou une décision
+- [ ] `AGENTS.md` et ADR à jour si la PR change une règle ou une décision
 - [ ] README relu, et les leçons du lot au registre, à la clôture d'un lot (`docs/modele/documentation.md`)
 
 Tête relue : 

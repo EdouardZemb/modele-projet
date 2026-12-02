@@ -53,7 +53,7 @@ CLOTURE_CONFORME = (
 )
 PASSAGES = {
     "le plan supprimé": "Supprimer le plan",
-    "CLAUDE.md ou un ADR": "`CLAUDE.md` à jour",
+    "AGENTS.md ou un ADR": "`CLAUDE.md` à jour",
     "le README": "README relu",
     "les leçons du lot": "les leçons du lot au registre",
     "la fermeture de l'issue": "« Closes #1 »",
@@ -1013,7 +1013,7 @@ def test_main_neuf(racine, lancer):
 # --- la clôture d'un plan neuf, le plan de tranche et le plan hors lot ---
 
 TOUS_LES_GESTES = (
-    "le plan supprimé, CLAUDE.md ou un ADR, le README, les leçons du lot, la fermeture de l'issue, "
+    "le plan supprimé, AGENTS.md ou un ADR, le README, les leçons du lot, la fermeture de l'issue, "
     "la tête relue"
 )
 
@@ -1028,7 +1028,7 @@ def test_cloture_conforme(racine):
     dans l'ordre de `GESTES`, jamais le texte du plan."""
     assert list(p.GESTES) == [
         "le plan supprimé",
-        "CLAUDE.md ou un ADR",
+        "AGENTS.md ou un ADR",
         "le README",
         "les leçons du lot",
         "la fermeture de l'issue",
@@ -1063,7 +1063,7 @@ def test_cloture_expressions(racine):
     `(?!\\w)`, un cas que seule elle refuse."""
     admis = {
         "le plan supprimé": ("plan supprimé", "Suppression du plan"),
-        "CLAUDE.md ou un ADR": ("un ADR", "ADR"),
+        "AGENTS.md ou un ADR": ("AGENTS.md", "un ADR", "ADR"),
         "les leçons du lot": ("leçons", "les constats au registre"),
         "la fermeture de l'issue": (
             "Fixes #1",
@@ -1082,7 +1082,7 @@ def test_cloture_expressions(racine):
     refuses = {
         # le voisin, puis un cas par borne
         "le plan supprimé": ("retire le plan", "nonsupprimé le plan"),
-        "CLAUDE.md ou un ADR": (
+        "AGENTS.md ou un ADR": (
             "`CLAUDE-md` à jour",
             "monclaude.md",
             "CLAUDE.mdx",
@@ -1562,7 +1562,7 @@ def test_docstring_dit_la_cloture():
             "devient l'unité."
         ),
         (
-            "Elle nomme six gestes, le plan supprimé, `CLAUDE.md` ou un ADR, le README, les leçons "
+            "Elle nomme six gestes, le plan supprimé, `AGENTS.md` ou un ADR, le README, les leçons "
             "du lot, la fermeture de l'issue, la tête relue (`GESTES`), et chaque mot de "
             "`--cloture`, à répéter."
         ),

@@ -362,7 +362,7 @@ def test_modele_de_pr_a_la_case_du_readme():
     assert cases == [
         "- [ ] Tests verts",
         "- [ ] CI verte",
-        "- [ ] `CLAUDE.md` et ADR à jour si la PR change une règle ou une décision",
+        "- [ ] `AGENTS.md` et ADR à jour si la PR change une règle ou une décision",
         (
             "- [ ] README relu, et les leçons du lot au registre, à la clôture d'un lot "
             "(`docs/modele/documentation.md`)"
@@ -948,7 +948,7 @@ def test_methode_ligne_signaux():
         "| hook Claude `SessionStart` (au démarrage et à la reprise) | affiche ce qui est rouge sur "
         "GitHub : les exécutions de la branche principale, les PR ouvertes et les workflows "
         "désactivés. Il ne bloque jamais. Il signale aussi un gabarit resté vide que le README lie, "
-        "un README qui ne lie aucun document du dépôt, un « État » de `CLAUDE.md` de plus de 40 "
+        "un README qui ne lie aucun document du dépôt, un « État » de `AGENTS.md` de plus de 40 "
         "lignes, une mémoire au-delà du budget, un import absent ou hors du dépôt, et, dans le "
         "README, une copie qui se périme (une version, une heure, un arbre de "
         "fichiers, un lot au futur) ou une issue citée. Ce que n'importe qui écrit depuis un fork "
@@ -1784,7 +1784,7 @@ def test_documentation_md_l_etat_et_le_journal():
     fait = _section_de_documentation("Un fait une fois")
     for ligne in (
         "| l'histoire et les versions | les publications de GitHub, ou le journal des versions |",
-        "| où en est le projet | `CLAUDE.md`, « État », au présent |",
+        "| où en est le projet | `AGENTS.md`, « État », au présent |",
     ):
         assert ligne in fait, ligne
     assert "| les versions |" not in fait
@@ -1836,7 +1836,7 @@ def test_documentation_md_les_adr():
 def test_methode_point_5_au_present():
     """Le point 5 du cycle fait reporter dans `CLAUDE.md` ce qui doit survivre, au présent."""
     plat = " ".join(lire(METHODE).split())
-    assert "reporte dans `CLAUDE.md`, au présent, ou dans un ADR ce qui doit survivre" in plat
+    assert "reporte dans `AGENTS.md`, au présent, ou dans un ADR ce qui doit survivre" in plat
 
 
 def test_documentation_md_avant_de_reecrire_un_readme():
@@ -2057,7 +2057,7 @@ def test_methode_dit_les_plans():
         # les trois sortes de lieux, en exemples, sans qu'aucune soit imposée (lot 17)
         (
             "un projet né du modèle (sa règle de protection, ses plans, ses textes, les règles de "
-            "son `CLAUDE.md`) ; un autre chemin d'exécution (un retour arrière, un geste à la "
+            "son `AGENTS.md`) ; un autre chemin d'exécution (un retour arrière, un geste à la "
             "main, un envoi direct) ; un autre environnement (un autre shell : PowerShell, Git "
             "Bash lancé par `!`, le `dash` du runner ; la CI ou le poste ; Windows ou Linux)"
         ),
@@ -2195,7 +2195,7 @@ def test_methode_dit_la_cloture_d_un_plan():
         ),
         (
             "Comme toute PR de clôture, elle porte aussi au registre les leçons du lot, relit le "
-            "README et reporte dans `CLAUDE.md` ou dans un ADR ce qui doit survivre : la tranche "
+            "README et reporte dans `AGENTS.md` ou dans un ADR ce qui doit survivre : la tranche "
             "de clôture du plan maître nomme ces gestes."
         ),
         # la clôture d'un plan
@@ -2229,7 +2229,7 @@ def test_methode_dit_la_cloture_d_un_plan():
             "- le plan supprimé : un mot qui commence par `supprim` ou `suppress` (supprime, "
             "supprimé, suppression) ;"
         ),
-        "- `CLAUDE.md` ou un ADR : `CLAUDE.md`, point compris, ou le mot `ADR` ;",
+        "- `AGENTS.md` ou un ADR : `AGENTS.md` (anciennement `CLAUDE.md`), point compris, ou le mot `ADR` ;",
         "- le README : le mot `README` ;",
         "- les leçons du lot : le mot `leçon`, `leçons`, `constat` ou `constats` ;",
         "- la fermeture de l'issue : le mot `Closes`, le mot `Fixes`, ou `ferme l'issue` ;",
