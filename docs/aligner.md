@@ -9,7 +9,7 @@ Chaque case se coche dans la PR d'alignement. Une case qui ne s'applique pas au 
 
 ## 1. Préparer
 
-- [ ] Aucune PR ouverte ne touche `CLAUDE.md` ni `.github/workflows/ci.yml` (`gh pr list --state open`).
+- [ ] Aucune PR ouverte ne touche les consignes des agents ni `.github/workflows/ci.yml` (`gh pr list --state open`).
       Sinon, s'arrêter : une autre session travaille sur le dépôt.
 - [ ] La CI de la branche principale est verte (`gh run list --branch <branche principale> --limit 5`).
       Sinon, comprendre le rouge avant d'aligner : il serait pris pour un effet de l'alignement
@@ -63,7 +63,9 @@ Chaque case se coche dans la PR d'alignement. Une case qui ne s'applique pas au 
 
 ## 3. Les reports à la main
 
-- [ ] **`CLAUDE.md`** : la ligne 1 devient `@docs/modele/essentiel.md`, suivie d'une ligne vide.
+- [ ] **Consignes des agents** : reporter les règles propres et l'état dans `AGENTS.md`.
+      Si le projet avait déjà les deux fichiers, réconcilier leurs textes depuis la copie d'avant.
+      Dans `CLAUDE.md`, conserver les deux imports `@docs/modele/essentiel.md` et `@AGENTS.md`.
       Retirer ce que l'essentiel ou la méthode complète couvrent (les invariants communs, les
       commits, les questions groupées, « Fini », le cycle d'un lot) ; garder ce qui est propre au
       projet. L'« État » au présent, 40 lignes non vides au plus : le passé va aux publications ou
@@ -73,13 +75,13 @@ Chaque case se coche dans la PR d'alignement. Une case qui ne s'applique pas au 
       --memoire` la mesure, et la CI avertit au-delà, avant de refuser à la version suivante du
       modèle.
 - [ ] **`README.md`** à la forme de sa variante, code ou données (`docs/modele/documentation.md`,
-      « Le README ») : il lie `CLAUDE.md` par un lien Markdown, et chaque autre `.md` de la racine
-      est lié par le README ou par « Ce qui fait foi » de `CLAUDE.md`. En nature `code`, `LICENSE`
+      « Le README ») : il lie `AGENTS.md` et `CLAUDE.md` par des liens Markdown, et chaque autre `.md` de la racine
+      est lié par le README ou par « Ce qui fait foi » de `AGENTS.md`. En nature `code`, `LICENSE`
       est présent à la racine et indexé : sans lui, la CI refuse. Une licence déjà présente sous un
       autre nom (`LICENSE.md`, `COPYING`…) se renomme en `LICENSE` avant le `copier copy`, sinon
       Copier en pose une seconde, MIT. La section « Licence » du README nomme la licence du
       fichier. Lancé depuis la racine, `python -B scripts/modele/documentation.py` dit ce que la CI
-      dira, LICENSE indexé, README et `CLAUDE.md` validés. Dans un dépôt privé de nature
+      dira, LICENSE indexé, README, `AGENTS.md` et `CLAUDE.md` validés. Dans un dépôt privé de nature
       `donnees`, la PR d'alignement est jugée en régime `code` en CI, puisque sa branche par
       défaut ne porte pas encore `NATURE` : l'étape « La documentation de la racine » y refuse la
       licence, et 👤 Edouard fusionne cette PR, comme celle qui apporte `fusion`.

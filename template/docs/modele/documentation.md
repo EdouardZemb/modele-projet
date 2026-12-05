@@ -26,19 +26,20 @@ Pour les cibles `aucune` et `serveur`, quelle que soit la nature :
 
 <!-- Trois à sept lignes : le besoin, ce que le projet fait, ce qu'il ne fait pas. -->
 
-L'état du projet est dans [CLAUDE.md](CLAUDE.md#état).
+L'état du projet est dans [AGENTS.md](AGENTS.md#état).
 
 ## Démarrer
 
 <!-- La commande qui lance le projet. -->
 
-Les autres commandes sont dans [CLAUDE.md](CLAUDE.md#commandes).
+Les autres commandes sont dans [AGENTS.md](AGENTS.md#commandes).
 
 ## Où lire quoi
 
 | Document | À lire quand |
 |---|---|
-| [CLAUDE.md](CLAUDE.md) | avant de travailler ici |
+| [AGENTS.md](AGENTS.md) | avant de travailler ici |
+| [CLAUDE.md](CLAUDE.md) | entrée de Claude Code |
 | [La méthode](docs/modele/methode.md) | pour la façon de travailler, commune aux projets nés de `modele-projet` |
 | [Les pistes](docs/pistes.md) | pour ce qui est noté sans être engagé |
 | [Le registre](docs/registre.md) | pour ce que les lots ont appris |
@@ -59,8 +60,8 @@ Ce que dit chaque partie :
   servir aussi de description du dépôt sur GitHub.
 - **La capture d'écran**, pour une application, à fond opaque.
 - **« Pourquoi »** : trois à sept lignes, le besoin, ce que le projet fait, ce qu'il ne fait pas.
-  L'état vit dans `CLAUDE.md` : le README y renvoie, sans le recopier.
-- **« Démarrer »** : la commande qui lance le projet. Les autres sont dans `CLAUDE.md`.
+  L'état vit dans `AGENTS.md` : le README y renvoie, sans le recopier.
+- **« Démarrer »** : la commande qui lance le projet. Les autres sont dans `AGENTS.md`.
 - **« Où lire quoi »** : un tableau qui aiguille, avec une colonne « À lire quand ». La ligne de
   l'exploitation ne paraît qu'en cible `serveur`. Deux textes du même nom s'y distinguent par ce
   qu'ils portent : « Le registre de la machine », à côté du registre des constats.
@@ -69,7 +70,7 @@ Ce que dit chaque partie :
 
 Les commentaires HTML ne se voient pas sur GitHub : ils disent quoi écrire, et le texte les
 remplace. Le brief et le cadrage ne sont pas dans le README : ils disent le départ du projet, et
-n'aiguillent pas un visiteur ; « Ce qui fait foi », dans `CLAUDE.md`, les lie.
+n'aiguillent pas un visiteur ; « Ce qui fait foi », dans `AGENTS.md`, les lie.
 
 **Un renvoi mène à un document qui existe**, jamais à un gabarit resté vide : le démarrage d'une
 session le signale (voir « Les contrôles »). C'est pourquoi le README naît sans ligne vers
@@ -84,7 +85,7 @@ Pour la même raison, le README naît sans le lien des publications, qui mènera
 sa première étiquette, le projet complète la ligne de l'état de « Pourquoi » :
 
 ```markdown
-L'état du projet est dans [CLAUDE.md](CLAUDE.md#état), les versions dans [les publications](https://github.com/<compte>/<nom>/releases).
+L'état du projet est dans [AGENTS.md](AGENTS.md#état), les versions dans [les publications](https://github.com/<compte>/<nom>/releases).
 ```
 
 ### La variante « données »
@@ -96,7 +97,7 @@ Pour la cible `donnees`, où `<nom du code>` est le nom du dépôt sans son suff
 
 Les données de l'instance de [<nom du code>](https://github.com/<compte>/<nom du code>). Dépôt privé, sans code.
 
-Avant d'y travailler : [CLAUDE.md](CLAUDE.md).
+Avant d'y travailler, lire [AGENTS.md](AGENTS.md). Claude Code entre par [CLAUDE.md](CLAUDE.md).
 
 ## Carte
 
@@ -137,7 +138,7 @@ ailleurs :
 - **une heure** (`7h15`) : elle vit dans la configuration ou dans le code ;
 - **une version** (`v1.2.3`) : les publications la disent toujours juste ;
 - **un lot au futur** (« le prochain lot ajoutera… »), ou un mot qui date un état
-  (« actuellement », « bientôt ») : l'état est dans `CLAUDE.md`, la feuille de route dans les
+  (« actuellement », « bientôt ») : l'état est dans `AGENTS.md`, la feuille de route dans les
   issues et les pistes ;
 - **un arbre de fichiers** (`├──`) : le dépôt le montre, et le tableau « Où lire quoi » aiguille ;
 - **une issue ou une PR citée** (`#12`) : la feuille de route est dans les issues et les pistes,
@@ -170,8 +171,8 @@ est pire qu'un texte absent.
 | Le fait | Son endroit |
 |---|---|
 | ce qu'est le projet, et pour qui | la première phrase du README |
-| où en est le projet | `CLAUDE.md`, « État », au présent |
-| les commandes | `CLAUDE.md`, « Commandes » |
+| où en est le projet | `AGENTS.md`, « État », au présent |
+| les commandes | `AGENTS.md`, « Commandes » |
 | l'histoire et les versions | les publications de GitHub, ou le journal des versions |
 | le comportement | le code et les tests |
 | la façon de travailler | `docs/modele/methode.md` |
@@ -180,17 +181,17 @@ est pire qu'un texte absent.
 | ce que les lots ont appris | `docs/registre.md` |
 | la mise en service et les secours | `docs/exploitation.md`, en cible `serveur` |
 
-Dans un dépôt de la cible `donnees`, `CLAUDE.md` dit ce que le dépôt porte, et ses leçons vont au
+Dans un dépôt de la cible `donnees`, `AGENTS.md` dit ce que le dépôt porte, et ses leçons vont au
 registre du dépôt de code.
 
 ## L'« État » et le journal
 
-- l'« État » de `CLAUDE.md` dit le présent : l'étape en cours, la dernière chose faite, la
+- l'« État » de `AGENTS.md` dit le présent : l'étape en cours, la dernière chose faite, la
   prochaine, ce qui est en service ; 40 lignes non vides au plus, que le démarrage d'une session
   vérifie (voir « L'« État » trop long », sous « Les contrôles ») ; il compte dans le budget de la
   mémoire de `CLAUDE.md` (voir « La mémoire de CLAUDE.md », sous « Les contrôles ») ;
 - l'histoire d'un lot clos va dans `docs/`, ou au journal des versions : ni l'« État » ni
-  `CLAUDE.md` ne la gardent ;
+  `AGENTS.md` ne la gardent ;
 - le passé va aux publications, que GitHub tient à chaque étiquette ; un projet sans étiquette, ou
   qui veut garder son histoire lisible, tient un journal, `CHANGELOG.md` à la racine, lié depuis
   « Ce qui fait foi », comme l'exige la carte de la racine ;
@@ -203,7 +204,7 @@ registre du dépôt de code.
 | Texte | Forme | Qui le lit | Qui le tient | Quand on le relit |
 |---|---|---|---|---|
 | README | accueil | un visiteur, Edouard | la session | à la clôture de chaque lot |
-| `CLAUDE.md` | référence | une session | la session | à la PR qui change une règle |
+| `AGENTS.md` | référence | une session | la session | à la PR qui change une règle |
 | journal des versions (`CHANGELOG.md`) | référence | une session, Edouard | la session | à chaque étiquette ou clôture |
 | `docs/modele/essentiel.md` | guide et référence | une session | le modèle | à chaque lot du modèle |
 | `docs/modele/methode.md` | guide et référence | une session | le modèle | à chaque lot du modèle |
@@ -265,7 +266,7 @@ d'`exploitation.md` et de `LICENSE`.
 - **`LICENSE`** : changer de licence, c'est réécrire `LICENSE`, jamais le supprimer ni le renommer.
   Un `LICENSE.md` ferait deux licences à la mise à jour suivante. En nature `code`, la CI refuse un
   `LICENSE` absent ou vide.
-- **Un plan** se supprime à la clôture du lot, après le report dans `CLAUDE.md` ou dans un ADR de ce
+- **Un plan** se supprime à la clôture du lot, après le report dans `AGENTS.md` ou dans un ADR de ce
   qui doit survivre.
 - **Un ADR** ne se supprime pas : il s'amende ou se remplace, d'après la règle de « Les ADR ».
 - **Un fichier géré**, sous `docs/modele/`, ne se retire pas du projet : un défaut se corrige dans
@@ -336,6 +337,12 @@ branche par défaut ne porte pas encore `NATURE`, et la licence y est exigée. L
 compte en local qu'un `LICENSE` suivi, comme la CI.
 
 ### La mémoire de CLAUDE.md (avertit en CI)
+
+Dans un projet migré, l’état, les commandes et « Ce qui fait foi » résident dans
+`AGENTS.md`. Le README lie les deux entrées. Le contrôle mesure séparément les lectures
+de Claude et les lectures prescrites à Codex. La ligne « mémoire Codex » compte
+`AGENTS.md`, l’essentiel, les imports et les règles locales prescrites, chacun une fois.
+Le budget de 22 000 octets s’applique à chaque total. Son dépassement avertit.
 
 Claude Code charge au démarrage `CLAUDE.md`, `.claude/CLAUDE.md` et les `.md` de
 `.claude/rules/`, avec chaque fichier qu'ils importent par `@chemin`, imports d'imports compris :
@@ -447,10 +454,10 @@ sème à neuf.
 
 #### L'« État » trop long
 
-Le hook lit `CLAUDE.md`, à la racine : ses sections de niveau 2 dont le titre est « État » (comparé
+Le hook lit la source du projet à la racine, `AGENTS.md` après migration et `CLAUDE.md` avant : ses sections de niveau 2 dont le titre est « État » (comparé
 en NFC, sans égard à la casse), chacune jusqu'au titre suivant de niveau 1 ou 2. Plusieurs sections
 « État » s'additionnent. Il compte les lignes non vides, telles qu'elles sont : le code, les
-commentaires et les sous-titres comptent, puisque `CLAUDE.md` se charge en entier ; une ligne
+commentaires et les sous-titres comptent, puisque la source se lit en entier ; une ligne
 d'espaces est vide. Le seuil est de 40 lignes : 40 ne donnent rien, 41 donnent le constat. Un
 `CLAUDE.md` absent, ou sans section « État », ne donne rien : celui de la cible `donnees` n'en a
 pas.
@@ -497,7 +504,7 @@ Chacun nomme la première ligne touchée, un numéro du fichier à partir de 1. 
 ont la même sorte, il finit par `(et 1 autre ligne)` ou `(et <k> autres lignes)`.
 
 Y répondre en retirant la copie, ou en renvoyant à la source qui la tient : les publications pour
-une version, `CLAUDE.md` pour l'état.
+une version, `AGENTS.md` pour l'état.
 
 Ses limites, dont la liste n'est pas close : un futur dit autrement (« va ajouter », « est
 prévu ») ; un mot qui date absent de la liste ; une version à deux nombres (`v1.2`) ; un arbre
@@ -557,8 +564,8 @@ carte le refuse déjà. Ses constats, un par sorte et un par import, dans cet or
 - `mémoire : import absent : <chemin> (depuis <fichier>)` ;
 - `mémoire : import hors du dépôt : <texte> (depuis <fichier>)`.
 
-Y répondre comme la CI : réduire `CLAUDE.md`, ou retirer l'import qui ne mène à rien. Le premier
-constat d'un projet né avant l'essentiel est attendu : la première ligne de son `CLAUDE.md` importe
+Y répondre comme la CI : réduire les consignes du projet, ou retirer l'import qui ne mène à rien. Le premier
+constat d'un projet né avant l'essentiel est attendu : la première ligne de son `AGENTS.md` importe
 encore la méthode entière, `@docs/modele/methode.md`, qu'il remplace par
 `@docs/modele/essentiel.md` (un fichier semé, que `copier update` ne retouche pas).
 

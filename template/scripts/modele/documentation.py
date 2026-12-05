@@ -662,15 +662,23 @@ def carte(racine: Path) -> tuple[list[str], bool]:
         if texte is None
     ]
     par_le_readme = _cibles(readme or "", racine)
-    foi = section(claude or "", CE_QUI_FAIT_FOI) or ""
-    par_ce_qui_fait_foi = _cibles(foi, racine, claude)
+    migre = "@AGENTS.md" in (claude or "").splitlines()
+    nom_source = "AGENTS.md" if migre else "CLAUDE.md"
+    agents = _lire(racine, "AGENTS.md", noms)
+    source = agents if migre else claude
+    if not migre and (agents or "").startswith("Lire [l’essentiel](docs/modele/essentiel.md)"):
+        absents.append("carte : réconcilier les entrées avec migrer_agents.py (voir la méthode)")
+    if migre and source is None:
+        absents.append("carte : AGENTS.md absent")
+    foi = section(source or "", CE_QUI_FAIT_FOI) or ""
+    par_ce_qui_fait_foi = _cibles(foi, racine, source)
     non_lies = []
     for nom in vus:
-        if nom == "CLAUDE.md":
+        if nom == "CLAUDE.md" or (migre and nom == "AGENTS.md"):
             if nom not in par_le_readme:
-                non_lies.append("carte : CLAUDE.md n'est pas lié par README.md")
+                non_lies.append(f"carte : {nom} n'est pas lié par README.md")
         elif nom not in par_le_readme and nom not in par_ce_qui_fait_foi:
-            non_lies.append(f"carte : {_affichable(nom)} {NON_LIE}")
+            non_lies.append(f"carte : {_affichable(nom)} {NON_LIE.replace('CLAUDE.md', nom_source)}")
     tete = f"carte : {len(vus)} fichier{'s' if len(vus) > 1 else ''} .md à la racine"
     if non_lies:
         tete += f", {len(non_lies)} non lié{'s' if len(non_lies) > 1 else ''}"
@@ -857,18 +865,20 @@ def etat_trop_long(racine: Path) -> list[str]:
     except OSError:
         return []
     claude = _lire(racine, "CLAUDE.md", noms)
-    if claude is None:
+    nom = "AGENTS.md" if "@AGENTS.md" in (claude or "").splitlines() else "CLAUDE.md"
+    texte = _lire(racine, nom, noms)
+    if texte is None:
         return []
     n = sum(
         1
-        for morceau in sections(claude, "État", 2)
+        for morceau in sections(texte, "État", 2)
         for ligne in morceau.split("\n")
         if ligne.strip()
     )
     if n <= ETAT_MAX:
         return []
     constat = (
-        f"CLAUDE.md : « État » de {n} lignes, au-delà de {ETAT_MAX} "
+        f"{nom} : « État » de {n} lignes, au-delà de {ETAT_MAX} "
         "(le passé va au journal des versions ou aux publications)"
     )
     return [constat]
@@ -1145,6 +1155,30 @@ def memoire(lire: Callable[[str], bytes | None], departs: list[str]) -> Memoire:
     return Memoire(fichiers, absents, dehors, sum(taille for _, taille in fichiers))
 
 
+def memoire_codex(lire, departs_claude, essentiel="docs/modele/essentiel.md"):
+    """Budget des lectures prescrites à Codex, imports relatifs et règles locales compris."""
+    departs_codex = ["AGENTS.md"]
+    try:
+        agents = lire("AGENTS.md")
+    except HorsDuDepot:
+        return None
+    if agents is None:
+        return None
+    if f"]({essentiel})".encode() in agents:
+        departs_codex.extend([essentiel, *departs_claude[1:]])
+    m = memoire(lire, departs_codex)
+    if essentiel in departs_codex and essentiel not in dict(m.fichiers):
+        m.absents.append((essentiel, "AGENTS.md"))
+    return m
+
+
+def _memoire_codex_du_disque(racine: Path) -> Memoire | None:
+    essentiel = "docs/modele/essentiel.md"
+    if (racine / "template/scripts/modele/documentation.py").is_file():
+        essentiel = "template/" + essentiel
+    return memoire_codex(lecteur(racine), departs_du_disque(racine), essentiel)
+
+
 def _lire_memoire(racine: Path) -> Memoire | None:
     """La mémoire de `racine`, ou `None` sans `CLAUDE.md` (la carte le refuse déjà)."""
     m = memoire(lecteur(racine), departs_du_disque(racine))
@@ -1172,10 +1206,20 @@ def _constats_imports(m: Memoire) -> list[str]:
 
 def _controle_memoire(racine: Path) -> tuple[list[str], list[str], bool]:
     """Les lignes, les constats (ceux de l'annotation, sans leur « mémoire : ») et le refus."""
-    m = _lire_memoire(racine)
+    lignes, constats, refus = _mesurer(_lire_memoire(racine), "mémoire")
+    codex = _memoire_codex_du_disque(racine)
+    if codex is not None:
+        autres, alertes, refuse = _mesurer(codex, "mémoire Codex")
+        lignes.extend(autres)
+        constats.extend(f"Codex : {c}" for c in alertes)
+        refus |= refuse
+    return lignes, constats, refus
+
+
+def _mesurer(m: Memoire | None, rubrique: str) -> tuple[list[str], list[str], bool]:
     if m is None:
         return ["mémoire : CLAUDE.md absent"], [], False
-    lignes = [f"mémoire : {m.total} octets, budget {BUDGET_MEMOIRE} : {_detail(m)}"]
+    lignes = [f"{rubrique} : {m.total} octets, budget {BUDGET_MEMOIRE} : {_detail(m)}"]
     constats = _constats_imports(m)
     fin: list[str] = []
     refus = False
@@ -1185,11 +1229,11 @@ def _controle_memoire(racine: Path) -> tuple[list[str], list[str], bool]:
         )
         refus = MEMOIRE_REFUSE
         avertir = (
-            "mémoire : avertissement seulement : la porte refusera ce dépassement à la"
+            f"{rubrique} : avertissement seulement : la porte refusera ce dépassement à la"
             " version suivante du modèle"
         )
-        fin = ["mémoire : refus" if refus else avertir]
-    return lignes + [f"mémoire : {c}" for c in constats] + fin, constats, refus
+        fin = [f"{rubrique} : refus" if refus else avertir]
+    return lignes + [f"{rubrique} : {c}" for c in constats] + fin, constats, refus
 
 
 def controle_memoire(racine: Path) -> tuple[list[str], bool]:
@@ -1205,15 +1249,17 @@ def avertissement_memoire(racine: Path) -> list[str]:
     absent, un import hors du dépôt, dans cet ordre, un constat par sorte et par cas. Rien sous le
     budget et sans import à signaler, ni sans `CLAUDE.md` (la carte le refuse déjà). Ils n'ont pas
     la forme des lignes de `--memoire` : le total y porte le budget franchi."""
-    m = _lire_memoire(racine)
-    if m is None:
-        return []
-    constats: list[str] = []
-    if m.total > BUDGET_MEMOIRE:
-        constats.append(
-            f"mémoire : {m.total} octets, au-delà du budget de {BUDGET_MEMOIRE} : {_detail(m)}"
-        )
-    return constats + [f"mémoire : {c}" for c in _constats_imports(m)]
+    constats = []
+    for rubrique, m in (("mémoire", _lire_memoire(racine)),
+                        ("mémoire Codex", _memoire_codex_du_disque(racine))):
+        if m is None:
+            continue
+        if m.total > BUDGET_MEMOIRE:
+            constats.append(
+                f"{rubrique} : {m.total} octets, au-delà du budget de {BUDGET_MEMOIRE} : {_detail(m)}"
+            )
+        constats.extend(f"{rubrique} : {c}" for c in _constats_imports(m))
+    return constats
 
 
 def _annotation(constats: list[str]) -> str:

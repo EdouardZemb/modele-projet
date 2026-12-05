@@ -438,3 +438,28 @@ def test_avertissement_memoire_en_erreur(tmp_path, monkeypatch):
     assert constats.count("mémoire : non lue (erreur)") == 1
     # Les autres avertissements restent : l'« État » de plus de 40 lignes.
     assert any(c.startswith("CLAUDE.md : « État »") for c in constats), constats
+
+
+def test_budget_distinct_des_deux_entrees(tmp_path):
+    ecrire(tmp_path, "CLAUDE.md", "@docs/modele/essentiel.md\n@AGENTS.md\n")
+    ecrire(tmp_path, "AGENTS.md", remplir(21_000, "[l’essentiel](docs/modele/essentiel.md)\n"))
+    ecrire(tmp_path, "docs/modele/essentiel.md", remplir(1_000))
+    lignes, refus = d.controle_memoire(tmp_path)
+    assert not refus
+    assert any("mémoire Codex : 22000 octets" in ligne for ligne in lignes)
+    assert any("au-delà du budget" in ligne for ligne in lignes)
+    ecrire(tmp_path, "AGENTS.md", remplir(21_001, "[l’essentiel](docs/modele/essentiel.md)\n"))
+    assert any("Codex" in c and "22001 octets" in c for c in d.avertissement_memoire(tmp_path))
+
+
+def test_codex_compte_les_regles_et_signale_un_essentiel_absent(tmp_path):
+    ecrire(tmp_path, "CLAUDE.md", "@AGENTS.md\n")
+    ecrire(tmp_path, "AGENTS.md", "Lire [l’essentiel](docs/modele/essentiel.md).\n")
+    ecrire(tmp_path, ".claude/CLAUDE.md", "@locale.md\n")
+    ecrire(tmp_path, ".claude/locale.md", "Locale.")
+    ecrire(tmp_path, ".claude/rules/exemple.md", "Règle.")
+    lignes, refus = d.controle_memoire(tmp_path)
+    assert not refus
+    total, absent = [ligne for ligne in lignes if ligne.startswith("mémoire Codex")]
+    assert ".claude/locale.md " in total and ".claude/rules/exemple.md " in total
+    assert absent == "mémoire Codex : import absent : docs/modele/essentiel.md (depuis AGENTS.md)"

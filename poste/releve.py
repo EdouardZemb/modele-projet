@@ -40,11 +40,9 @@ fusion). « La tête » est le commit `HEAD` du clone, extrait comme une autre v
   (rendu) ». Sinon, le blob du projet se compare, par son SHA, à celui du modèle à la version du
   projet : « identique », « modifié dans le projet » (à lire), « absent du projet », ou « nouveau
   dans le modèle ». Les autres fichiers gérés, comme le gabarit de PR, ne sont pas comparés.
-- La mémoire : celle de `CLAUDE.md` du projet sur sa branche par défaut, par `memoire` de
-  `documentation.py` (ses départs tirés de l'arbre), lue blob par blob, puis la même après sa mise
-  à jour : la ligne `@docs/modele/methode.md` de `CLAUDE.md` y devient
-  `@docs/modele/essentiel.md`, et un chemin sous `docs/modele/` se lit dans la tête du clone.
-  Les lignes : `mémoire : <total> octets, budget 22000[, au-delà] : <chemin> <taille>, …`,
+- La mémoire : poids des consignes actuelles puis projetées avec la migration, pour Claude Code
+  et pour Codex quand son entrée existe. Les fichiers gérés projetés viennent de la tête du clone.
+  Les rubriques avant et après donnent les octets par chemin et le budget. La ligne
   `mémoire après la mise à jour : …` de même, puis une ligne par import absent (`import absent :
   <chemin>`) ou hors du dépôt, sans son texte ; sans `CLAUDE.md`, la seule ligne
   `mémoire : CLAUDE.md absent`. Ce sont des informations : elles ne rendent jamais le code 1,
@@ -162,10 +160,10 @@ _ILLISIBLE = re.compile(r'[<>:"|?*\\\x00-\x1f]')
 _FAUX = frozenset({"", "false", "no", "off", "0", "null", "~"})
 
 
-def _documentation():
-    """`documentation.py` du clone de ce script, chargé sous un nom à lui, sans écrire de cache."""
-    chemin = Path(__file__).resolve().parent.parent / SCRIPTS / "documentation.py"
-    spec = importlib.util.spec_from_file_location("releve_documentation", chemin)
+def _script_memoire(nom):
+    """Le script du clone, chargé sous un nom à lui, sans écrire de cache."""
+    chemin = Path(__file__).resolve().parent.parent / SCRIPTS / f"{nom}.py"
+    spec = importlib.util.spec_from_file_location(f"releve_{nom}", chemin)
     module = importlib.util.module_from_spec(spec)
     avant = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
@@ -340,7 +338,8 @@ class _Releve:
         self.tmp = tmp
         self.compte = compte
         self.prs = prs
-        self.doc = _documentation()
+        self.doc = _script_memoire("documentation")
+        self.migration = _script_memoire("migrer_agents")
         self.env = dict(os.environ, GH_PAGER="")
         self.shas: dict[str, str | None] = {}
         self.scripts: dict[str, Path | None] = {}
@@ -879,24 +878,33 @@ class _Releve:
                 lus[chemin] = octets
             return lus[chemin]
 
+        claude = du_projet(doc.MEMOIRE)
+        agents = du_projet("AGENTS.md")
+        try:
+            projetes = self.migration.preparer(claude, agents)
+        except ValueError as erreur:
+            raise _NonReleve("mémoire", str(erreur)) from erreur
+
         def apres(chemin: str) -> bytes | None:
+            if chemin == "AGENTS.md":
+                return projetes
+            if chemin == doc.MEMOIRE:
+                return claude if claude.splitlines() == self.migration.ENTREE.splitlines() else self.migration.ENTREE
             if chemin.startswith("docs/modele/"):
                 r = _git(self.clone, "show", f"HEAD:template/{chemin}")
                 return r.stdout if r.returncode == 0 else None
-            octets = du_projet(chemin)
-            if octets is not None and chemin == doc.MEMOIRE:
-                lignes = octets.split(b"\n")
-                for i, ligne in enumerate(lignes):
-                    if ligne.removesuffix(b"\r") == b"@docs/modele/methode.md":
-                        lignes[i] = ligne.replace(b"methode", b"essentiel")
-                octets = b"\n".join(lignes)
-            return octets
+            return du_projet(chemin)
 
         departs = doc.departs(list(arbre))
-        etats = (
+        etats = [
             ("mémoire", doc.memoire(du_projet, departs)),
             ("mémoire après la mise à jour", doc.memoire(apres, departs)),
-        )
+        ]
+        for rubrique, lire in (("mémoire Codex", du_projet),
+                              ("mémoire Codex après la mise à jour", apres)):
+            mesure = doc.memoire_codex(lire, departs)
+            if mesure is not None:
+                etats.append((rubrique, mesure))
         for rubrique, m in etats:
             au_dela = ", au-delà" if m.total > doc.BUDGET_MEMOIRE else ""
             detail = ", ".join(f"{self._nom(c)} {t}" for c, t in m.fichiers)

@@ -64,7 +64,7 @@ titre après elle ne refuse pas, mais une revue qui le cite refuse.
 
 La clôture. Un plan neuf, ou qui porte « Effets cherchés », a une unité de clôture, celle que lit
 « Revues » : un titre qui dit « clôture » avant la vraie clôture en devient l'unité. Elle nomme
-six gestes, le plan supprimé, `CLAUDE.md` ou un ADR, le README, les leçons du lot, la fermeture de
+six gestes, le plan supprimé, `AGENTS.md` ou un ADR, le README, les leçons du lot, la fermeture de
 l'issue, la tête relue (`GESTES`), et chaque mot de `--cloture`, à répéter. Son texte va de son
 titre à la ligne qui précède le titre suivant de niveau 1 à 3, lu comme dans `sections()`, ou à la
 fin du plan. Il se prend sur les lignes d'origine, les commentaires retirés, les blocs de code
@@ -151,7 +151,7 @@ FORMES = {
 # cherchée dans le texte replié de l'unité de clôture (`_texte_de_cloture`).
 GESTES: dict[str, str] = {
     "le plan supprimé": r"(?<!\w)suppr(?:im|ess)",
-    "CLAUDE.md ou un ADR": r"(?<!\w)claude\.md(?!\w)|(?<!\w)adr(?!\w)",
+    "AGENTS.md ou un ADR": r"(?<!\w)(?:agents|claude)\.md(?!\w)|(?<!\w)adr(?!\w)",
     "le README": r"(?<!\w)readme(?!\w)",
     "les leçons du lot": r"(?<!\w)(?:leçons?|constats?)(?!\w)",
     "la fermeture de l'issue": r"(?<!\w)(?:closes|fixes)(?!\w)|(?<!\w)ferme\s+l'issue(?!\w)",
