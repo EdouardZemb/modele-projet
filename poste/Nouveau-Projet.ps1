@@ -14,8 +14,11 @@
     Une session ne le lance qu'avec -ABlanc : chaque étape est décrite et sa commande affichée
     sans être exécutée. À blanc, le script ne fait que des lectures, et, en cible serveur, un
     git fetch dans le clone local de serveur, qui met à jour ses références origin/* et jamais son
-    arbre de travail. Sous Claude Code (CLAUDECODE posé), un lancement sans -ABlanc est refusé
-    avant toute étape.
+    arbre de travail. Un lancement sans -ABlanc demande une console et le nom du projet retapé :
+    sans console (une session non interactive, -NonInteractive, l'entrée redirigée) ou sur un autre
+    nom, il est refusé avant toute étape. Sous Claude Code (CLAUDECODE posé) ou sous Codex (une de
+    ses variables posée), il est refusé de même. C'est une confirmation d'Edouard, pas une preuve de
+    son identité : un processus qui tient une console peut la donner.
 
     Usage :
       .\Nouveau-Projet.ps1 -Nom mon-outil -Description "Ce qu'est l'outil, et pour qui"
@@ -785,6 +788,56 @@ function Get-Etapes {
     return $etapes
 }
 
+# Les variables que Codex pose dans l'environnement des commandes qu'il lance (lues dans son code,
+# version 0.172.0) : la marque d'une session de Codex, comme CLAUDECODE celle de Claude Code.
+$VariablesCodex = @('CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED')
+
+function Get-EtatLancement {
+    # Ce que la confirmation du lancement réel lit du processus, et rien d'autre : la marque d'une
+    # session (Claude Code, Codex), et s'il tient une console. Sans console, ou si la question ne se
+    # pose pas, l'entrée compte pour redirigée.
+    $redirigee = $true
+    try { $redirigee = [bool] [Console]::IsInputRedirected } catch { $redirigee = $true }
+    return @{
+        Claude         = [bool] [Environment]::GetEnvironmentVariable('CLAUDECODE', 'Process')
+        Codex          = @($VariablesCodex | Where-Object { [Environment]::GetEnvironmentVariable($_, 'Process') })
+        Interactif     = [bool] [Environment]::UserInteractive
+        # -NonInteractive et ses abréviations (-NonI, -noni), sur la ligne de commande de PowerShell.
+        NonInteractive = [bool] @([Environment]::GetCommandLineArgs() | Where-Object { $_ -match '^[-/]noni' }).Count
+        Redirigee      = $redirigee
+    }
+}
+
+function Read-NomRetape {
+    # La seule lecture de la console : le nom du projet, retapé par Edouard.
+    param([string] $Invite)
+    return Read-Host $Invite
+}
+
+function Get-RefusLancementReel {
+    # Le motif du refus d'un lancement réel, ou $null. Créer les dépôts, poser le secret et la règle
+    # sont des gestes d'Edouard : il les confirme depuis une console, en retapant le nom du projet.
+    # Le garde de Claude et celui de Codex ne voient que « powershell -File Nouveau-Projet.ps1 » ;
+    # la serrure est ici, et la marque d'une session n'est qu'un refus de plus. Rien n'est lu de la
+    # console tant qu'un autre refus tient.
+    param([Parameter(Mandatory)] [string] $Nom)
+    $etat = Get-EtatLancement
+    if ($etat.Claude) { return "le lancement réel est à Edouard. Une session de Claude Code ne lance ce script qu'avec -ABlanc." }
+    if (@($etat.Codex).Count) { return "le lancement réel est à Edouard. Une session de Codex ($(@($etat.Codex) -join ', ')) ne lance ce script qu'avec -ABlanc." }
+    $sans = @()
+    if (-not $etat.Interactif) { $sans += 'session non interactive' }
+    if ($etat.NonInteractive)  { $sans += '-NonInteractive' }
+    if ($etat.Redirigee)       { $sans += 'entrée redirigée, ou aucune console' }
+    if ($sans.Count) { return "le lancement réel demande une console, tenue par Edouard ($($sans -join ' ; ')). Une session ne lance ce script qu'avec -ABlanc." }
+    try {
+        $retape = Read-NomRetape "Lancement réel : des dépôts vont être créés sur GitHub. Pour confirmer, retaper le nom du projet"
+    } catch {
+        return "le lancement réel demande une console, tenue par Edouard (la lecture du nom a échoué)."
+    }
+    if ("$retape" -cne $Nom) { return "le nom retapé n'est pas celui du projet ($Nom) : rien n'est lancé." }
+    return $null
+}
+
 function Invoke-Etapes {
     # Joue les étapes dans l'ordre ; à blanc, seule la première (des lectures) s'exécute. Rend 0, ou
     # 1 au premier échec, qui arrête tout. Un échec à partir de la première étape GitHub dit ce qui
@@ -849,12 +902,14 @@ if (-not $RacineServeur) { $RacineServeur = Join-Path $RacineCode "github.com\$O
 
 if ($MyInvocation.InvocationName -ne '.') {
 
-    # Une session de Claude Code (CLAUDECODE posé) ne lance le script qu'à blanc : créer les dépôts,
-    # poser le secret et la règle sont des gestes d'Edouard. Le garde de Claude ne voit que
-    # « powershell -File Nouveau-Projet.ps1 » ; la serrure est ici.
-    if ($env:CLAUDECODE -and -not $ABlanc) {
-        Write-Host "Refus : le lancement réel est à Edouard. Une session de Claude Code ne lance ce script qu'avec -ABlanc." -ForegroundColor Red
-        exit 1
+    # Le lancement réel est à Edouard, qui le confirme : une console, et le nom du projet retapé
+    # (Get-RefusLancementReel). À blanc, rien n'est demandé. Avant tout appel à gh.
+    if (-not $ABlanc) {
+        $refusReel = Get-RefusLancementReel -Nom $Nom
+        if ($refusReel) {
+            Write-Host "Refus : $refusReel" -ForegroundColor Red
+            exit 1
+        }
     }
 
     # Avant toute étape : ce que Copier refuserait, et le bloc de ports.

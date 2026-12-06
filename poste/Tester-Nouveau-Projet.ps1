@@ -703,6 +703,225 @@ try {
     if (Test-Path -LiteralPath $racineRendu) { Remove-Item -LiteralPath $racineRendu -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+# ------------------------------------------------------------ le lancement réel demande Edouard
+# Tout tourne sur des doubles, sans réseau ni identifiant réel : un faux gh en tête du PATH, qui
+# note chaque appel dans un témoin, ne lit jamais son entrée et n'affiche rien ; le modèle rendu
+# depuis un dossier local ; pour dépôts distants, des dépôts git nus du dossier temporaire, que le
+# faux gh crée à « repo create ». Les vérifications ne gardent de la sortie du script que les champs
+# qu'elles attendent : un échec n'affiche jamais cette sortie.
+Write-Host 'Lancement réel (sur doubles : faux gh, source locale, dépôts distants locaux)'
+$racineReel   = Join-Path ([IO.Path]::GetTempPath()) ("reel-{0}" -f ([guid]::NewGuid().ToString('N').Substring(0, 8)))
+$fauxGh       = Join-Path $racineReel 'faux-gh'
+$temoinGh     = Join-Path $fauxGh 'appels'
+$distantsReel = Join-Path $fauxGh 'distants'
+$codeReel     = Join-Path $racineReel 'code'
+$indexEssai   = Join-Path $racineReel 'index.md'
+$motifsReel   = Join-Path $racineReel 'motifs.txt'
+# Une source locale, toujours : le dépôt donné par -SourceModele, ou le clone qui porte ce testeur.
+$sourceReel   = if ($sourceTest -like 'gh:*') { Split-Path -Parent $ici } else { $sourceTest }
+$versionReel  = if ($versionTest -and $sourceTest -notlike 'gh:*') { $versionTest } else { 'HEAD' }
+$texteIndex   = "# Dépôts`n`n| Projet | Type | Chemin |`n|---|---|---|`n| a | code | x |`n"
+$variablesCodexEssai = @('CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED')
+$envReel = [ordered]@{ GIT_AUTHOR_NAME = 'Essai'; GIT_AUTHOR_EMAIL = 'essai@example.com'; GIT_COMMITTER_NAME = 'Essai'; GIT_COMMITTER_EMAIL = 'essai@example.com'; CLAUDECODE = $null }
+foreach ($v in $variablesCodexEssai) { $envReel[$v] = $null }
+$envReelAvant = @{}
+foreach ($k in $envReel.Keys) { $envReelAvant[$k] = [Environment]::GetEnvironmentVariable($k, 'Process') }
+$pathAvant = $env:PATH
+
+function Lire-Temoin {
+    # Les appels reçus par le faux gh, un par ligne.
+    if (Test-Path -LiteralPath $temoinGh) { return @([IO.File]::ReadAllLines($temoinGh)) }
+    return @()
+}
+
+function Vider-Temoin {
+    if (Test-Path -LiteralPath $temoinGh) { Remove-Item -LiteralPath $temoinGh -Force }
+}
+
+function Test-RienEcrit {
+    # Ni dossier de code, ni dépôt distant, et l'index tel qu'il était.
+    return (-not (Test-Path -LiteralPath $codeReel)) -and (-not (Test-Path -LiteralPath $distantsReel)) -and
+        ([IO.File]::ReadAllText($indexEssai) -ceq $texteIndex)
+}
+
+function Lancer-Reel([string] $Mode, [string[]] $Arguments) {
+    # Le script dans un PowerShell enfant, dans un des états où le lancement réel est refusé :
+    # « tube » (l'entrée redirigée, qui porte le nom exact du projet), « noninteractive »,
+    # « sans-console » (un processus créé sans console), « claude » et « codex » (la variable d'une
+    # session posée). Rend la sortie, où l'appelant ne cherche que ses champs.
+    $base = @('-NoProfile', '-ExecutionPolicy', 'Bypass')
+    $pose = switch ($Mode) { 'claude' { 'CLAUDECODE' } 'codex' { 'CODEX_THREAD_ID' } default { $null } }
+    $ea = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        if ($pose) { [Environment]::SetEnvironmentVariable($pose, 'essai', 'Process') }
+        switch ($Mode) {
+            'tube'           { $sortie = 'essai-reel' | & powershell.exe @base -File $script @Arguments 2>&1 | Out-String }
+            'noninteractive' { $sortie = & powershell.exe @base -NonInteractive -File $script @Arguments 2>&1 | Out-String }
+            'sans-console'   {
+                $info = New-Object System.Diagnostics.ProcessStartInfo
+                $info.FileName = 'powershell.exe'
+                $info.Arguments = (@($base + @('-File', $script) + $Arguments) | ForEach-Object { '"' + $_ + '"' }) -join ' '
+                $info.UseShellExecute = $false
+                $info.CreateNoWindow = $true
+                $info.RedirectStandardOutput = $true
+                $info.RedirectStandardError = $true
+                $enfant = [System.Diagnostics.Process]::Start($info)
+                $erreurs = $enfant.StandardError.ReadToEndAsync()
+                $sortie = $enfant.StandardOutput.ReadToEnd()
+                $enfant.WaitForExit()
+                $sortie += $erreurs.Result
+            }
+            default          { $sortie = & powershell.exe @base -File $script @Arguments 2>&1 | Out-String }
+        }
+    } finally {
+        if ($pose) { [Environment]::SetEnvironmentVariable($pose, $null, 'Process') }
+        $ErrorActionPreference = $ea
+    }
+    return "$sortie"
+}
+
+try {
+    New-Item -ItemType Directory -Path $fauxGh -Force | Out-Null
+    [IO.File]::WriteAllText($indexEssai, $texteIndex, [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText($motifsReel, "# liste d'essai`nmotif-temoin-absent`n", [Text.UTF8Encoding]::new($false))
+    # Le faux gh : il note ses arguments, répond « absent » à « repo view », et, à « repo create »,
+    # crée un dépôt git nu du dossier temporaire, dont il fait l'origine du dossier rendu.
+    $corpsFauxGh = @'
+[IO.File]::AppendAllText((Join-Path $PSScriptRoot 'appels'), (($args -join ' ') + "`n"))
+if ($args.Count -ge 2 -and $args[0] -eq 'repo' -and $args[1] -eq 'view') { exit 1 }
+if ($args.Count -ge 3 -and $args[0] -eq 'repo' -and $args[1] -eq 'create') {
+    $source = $args[[array]::IndexOf($args, '--source') + 1]
+    $nu = Join-Path $PSScriptRoot ('distants\' + ($args[2] -replace '/', '--') + '.git')
+    & git init --quiet --bare $nu | Out-Null
+    & git -C $source remote add origin $nu | Out-Null
+}
+exit 0
+'@
+    [IO.File]::WriteAllText((Join-Path $fauxGh 'faux-gh.ps1'), $corpsFauxGh, [Text.UTF8Encoding]::new($true))
+    [IO.File]::WriteAllText((Join-Path $fauxGh 'gh.cmd'), "@echo off`r`npowershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%~dp0faux-gh.ps1`" %*`r`nexit /b %errorlevel%`r`n", [Text.ASCIIEncoding]::new())
+    foreach ($k in $envReel.Keys) { [Environment]::SetEnvironmentVariable($k, $envReel[$k], 'Process') }
+    $env:PATH = "$fauxGh;$pathAvant"
+    $argsReel = @('-Nom', 'essai-reel', '-Description', 'Essai du lancement', '-Version', $versionReel, '-SourceModele', $sourceReel,
+                  '-RacineCode', $codeReel, '-Index', $indexEssai, '-Motifs', $motifsReel)
+    $etatsRefuses = @(
+        @{ Mode = 'tube';           Nom = "l'entrée redirigée, le nom exact dans le tube"; Attendu = 'redirig' },
+        @{ Mode = 'noninteractive'; Nom = '-NonInteractive';                              Attendu = '-NonInteractive' },
+        @{ Mode = 'sans-console';   Nom = 'sans console';                                 Attendu = 'demande une console' },
+        @{ Mode = 'claude';         Nom = 'CLAUDECODE posé';                              Attendu = 'Claude Code' },
+        @{ Mode = 'codex';          Nom = 'une variable de Codex posée';                  Attendu = 'Codex' })
+
+    # -- à blanc, dans chacun de ces états : le script passe, et ne fait que lire. Ces lancements
+    # établissent aussi que le faux gh note ses appels : sans cela, un témoin vide ne prouverait rien.
+    foreach ($cas in $etatsRefuses) {
+        Vider-Temoin
+        $sortie = Lancer-Reel $cas.Mode ($argsReel + '-ABlanc')
+        $appels = @(Lire-Temoin)
+        $autres = @($appels | Where-Object { $_ -ne 'auth status' -and $_ -ne 'repo view EdouardZemb/essai-reel' })
+        $champs = "terminé : $($sortie -match 'A blanc termin') ; étapes : $($sortie -match '\[1/\d+\]') ; appels : $($appels.Count), dont autres que des lectures : $($autres.Count) ; rien d'écrit : $(Test-RienEcrit)"
+        Verifier "à blanc, $($cas.Nom) : le script passe, ne fait que lire, et rien n'est créé" ($sortie -match 'A blanc termin' -and $sortie -match '\[1/\d+\]' -and $appels.Count -eq 2 -and $autres.Count -eq 0 -and (Test-RienEcrit)) $champs
+    }
+
+    # -- le lancement réel, dans chacun de ces états : un refus avant toute étape
+    foreach ($cas in $etatsRefuses) {
+        Vider-Temoin
+        $sortie = Lancer-Reel $cas.Mode $argsReel
+        $plat = $sortie -replace '\s+', ' '
+        $appels = @(Lire-Temoin)
+        $champs = "refus : $($plat -match 'Refus') ; motif attendu : $($plat.Contains($cas.Attendu)) ; aucune étape : $($sortie -notmatch '\[1/\d+\]') ; appels : $($appels.Count) ; rien d'écrit : $(Test-RienEcrit)"
+        Verifier "lancement réel, $($cas.Nom) : refus avant toute étape, aucun appel à gh, rien d'écrit" ($plat -match 'Refus' -and $plat.Contains($cas.Attendu) -and $sortie -notmatch '\[1/\d+\]' -and $appels.Count -eq 0 -and (Test-RienEcrit)) $champs
+    }
+
+    # -- la confirmation, ses lectures du processus remplacées : chaque état refuse à lui seul, et
+    # le nom retapé doit être celui du projet, à la lettre.
+    . $script -Nom 'essai-reel' -Description 'Essai du lancement' -Version $versionReel -SourceModele $sourceReel -RacineCode $codeReel -Index $indexEssai -Motifs $motifsReel
+    $etatLu = $null; $erreurEtat = $null
+    try {
+        [Environment]::SetEnvironmentVariable('CLAUDECODE', '1', 'Process')
+        [Environment]::SetEnvironmentVariable('CODEX_SESSION_ID', 'essai', 'Process')
+        $etatLu = Get-EtatLancement
+    } catch { $erreurEtat = $_.Exception.Message } finally {
+        [Environment]::SetEnvironmentVariable('CLAUDECODE', $null, 'Process')
+        [Environment]::SetEnvironmentVariable('CODEX_SESSION_ID', $null, 'Process')
+    }
+    Verifier 'Get-EtatLancement lit CLAUDECODE et les variables de Codex dans le processus' ($etatLu -and $etatLu.Claude -and (@($etatLu.Codex) -join ',') -ceq 'CODEX_SESSION_ID') "$erreurEtat"
+    $etatSain = $null
+    try { $etatSain = Get-EtatLancement } catch { $erreurEtat = $_.Exception.Message }
+    Verifier 'Get-EtatLancement : sans ces variables, ni Claude Code ni Codex' ($etatSain -and -not $etatSain.Claude -and @($etatSain.Codex).Count -eq 0) "$erreurEtat"
+
+    $consoleTenue = @{ Claude = $false; Codex = @(); Interactif = $true; NonInteractive = $false; Redirigee = $false }
+    $script:etatEssai = $null; $script:retapeEssai = $null; $script:lecturesEssai = 0; $script:lectureEchoue = $false
+    function Get-EtatLancement { return $script:etatEssai }
+    function Read-NomRetape {
+        param([string] $Invite)
+        $script:lecturesEssai++
+        if ($script:lectureEchoue) { throw 'lecture impossible' }
+        return $script:retapeEssai
+    }
+    foreach ($cas in @(
+            @{ Nom = 'une session non interactive (sans console)'; Etat = @{ Interactif = $false };          Retape = 'essai-reel';   Attendu = 'demande une console'; Lectures = 0 },
+            @{ Nom = "l'entrée redirigée";                         Etat = @{ Redirigee = $true };            Retape = 'essai-reel';   Attendu = 'redirig';             Lectures = 0 },
+            @{ Nom = '-NonInteractive';                            Etat = @{ NonInteractive = $true };       Retape = 'essai-reel';   Attendu = '-NonInteractive';     Lectures = 0 },
+            @{ Nom = 'CLAUDECODE posé';                            Etat = @{ Claude = $true };               Retape = 'essai-reel';   Attendu = 'Claude Code';         Lectures = 0 },
+            @{ Nom = 'une variable de Codex posée';                Etat = @{ Codex = @('CODEX_THREAD_ID') }; Retape = 'essai-reel';   Attendu = 'Codex';               Lectures = 0 },
+            @{ Nom = 'le nom retapé différent';                    Etat = @{};                               Retape = 'essai-reelle'; Attendu = 'nom retapé';          Lectures = 1 },
+            @{ Nom = 'le nom retapé à la casse près';              Etat = @{};                               Retape = 'Essai-Reel';   Attendu = 'nom retapé';          Lectures = 1 },
+            @{ Nom = 'le nom retapé suivi d''un blanc';            Etat = @{};                               Retape = 'essai-reel ';  Attendu = 'nom retapé';          Lectures = 1 },
+            @{ Nom = 'rien de retapé';                             Etat = @{};                               Retape = '';             Attendu = 'nom retapé';          Lectures = 1 },
+            @{ Nom = 'la lecture de la console échoue';            Etat = @{};                               Retape = 'essai-reel';   Attendu = 'console';             Lectures = 1; Echoue = $true })) {
+        $script:etatEssai = $consoleTenue.Clone()
+        foreach ($k in $cas.Etat.Keys) { $script:etatEssai[$k] = $cas.Etat[$k] }
+        $script:retapeEssai = $cas.Retape; $script:lecturesEssai = 0; $script:lectureEchoue = [bool] $cas.Echoue
+        $refus = $null; $erreurRefus = $null
+        try { $refus = Get-RefusLancementReel -Nom 'essai-reel' } catch { $erreurRefus = $_.Exception.Message }
+        Verifier "confirmation, $($cas.Nom) : refus" ($refus -and "$refus".Contains($cas.Attendu) -and $script:lecturesEssai -eq $cas.Lectures) "refus : $refus ; lectures : $($script:lecturesEssai) ; $erreurRefus"
+    }
+
+    # -- une console, le nom retapé exact : la confirmation passe, et les étapes partent, toutes,
+    # contre le faux gh. Le témoin les montre, dans l'ordre ; le premier envoi arrive dans le dépôt
+    # distant local.
+    $script:etatEssai = $consoleTenue.Clone(); $script:retapeEssai = 'essai-reel'; $script:lecturesEssai = 0; $script:lectureEchoue = $false
+    $refus = 'non lu'; $erreurReel = $null; $codesReel = @(); $echecsReel = ''
+    Vider-Temoin
+    try {
+        $refus = Get-RefusLancementReel -Nom $Nom
+        if ($null -eq $refus) {
+            Assert-Parametres
+            $etapesReel = @(Get-Etapes)
+            $flux = @(Invoke-Etapes -Etapes $etapesReel 6>&1)
+            $codesReel = @($flux | Where-Object { $_ -is [int] })
+            # De la sortie, la seule ligne « ECHEC à l'étape … », qui nomme l'étape : jamais la suite.
+            $echecsReel = (@($flux | Where-Object { $_ -isnot [int] } | ForEach-Object { "$_" } | Where-Object { $_ -match '^ECHEC ' }) -join ' / ')
+        }
+    } catch { $erreurReel = 'une exception hors des étapes' }
+    Verifier 'lancement réel, une console et le nom exact : la confirmation passe, après une lecture' ($null -eq $refus -and $script:lecturesEssai -eq 1) "refus : $refus ; lectures : $($script:lecturesEssai)"
+    Verifier 'lancement réel : toutes les étapes passent' ($codesReel.Count -eq 1 -and $codesReel[0] -eq 0 -and -not $erreurReel) "codes : $($codesReel -join ',') ; $echecsReel ; $erreurReel"
+    $appels = @(Lire-Temoin)
+    $depotReel = 'EdouardZemb/essai-reel'
+    $attendus = @('auth status', "repo view $depotReel", "repo create $depotReel --public ", "repo edit $depotReel --enable-squash-merge ",
+                  "api -X PATCH repos/$depotReel -f squash_merge_commit_title=PR_TITLE ", "secret set MOTIFS_INTERDITS --repo $depotReel",
+                  "secret set MOTIFS_INTERDITS --repo $depotReel --app dependabot", "api -X POST repos/$depotReel/rulesets --input ")
+    $ordre = ($appels.Count -eq $attendus.Count)
+    for ($n = 0; $ordre -and $n -lt $attendus.Count; $n++) {
+        # Les deux poses du secret : la ligne entière ; les autres : leur début.
+        $ordre = if ($attendus[$n].EndsWith(' ') ) { $appels[$n].StartsWith($attendus[$n], [StringComparison]::Ordinal) } else { $appels[$n] -ceq $attendus[$n] }
+    }
+    $debuts = (@($appels | ForEach-Object { (($_ -split ' ') | Select-Object -First 2) -join ' ' }) -join ' / ')
+    Verifier 'lancement réel : le témoin du faux gh montre les étapes GitHub, dans l''ordre' $ordre $debuts
+    Verifier 'lancement réel : le témoin ne porte pas la liste privée (le faux gh ne lit pas son entrée)' (-not (($appels -join "`n").Contains('motif-temoin-absent'))) ''
+    $nuReel = Join-Path $distantsReel 'EdouardZemb--essai-reel.git'
+    $teteLocale = ''; $teteDistante = ''
+    if ((Test-Path -LiteralPath $nuReel) -and (Test-Path -LiteralPath (Join-Path $script:Chemin '.git'))) {
+        $teteLocale   = "$(& git -C $script:Chemin rev-parse HEAD)".Trim()
+        $teteDistante = "$(& git -C $nuReel rev-parse refs/heads/main)".Trim()
+    }
+    Verifier 'lancement réel : le premier envoi arrive dans le dépôt distant local' ($teteLocale -match '^[0-9a-f]{40}$' -and $teteLocale -ceq $teteDistante) "locale : $teteLocale ; distante : $teteDistante"
+    Verifier 'lancement réel : le dossier .worktrees et la ligne d''index sont là' ((Test-Path -LiteralPath "$script:Chemin.worktrees") -and ([IO.File]::ReadAllText($indexEssai)).Contains('| essai-reel |')) ''
+} finally {
+    $env:PATH = $pathAvant
+    foreach ($k in $envReelAvant.Keys) { [Environment]::SetEnvironmentVariable($k, $envReelAvant[$k], 'Process') }
+    if (Test-Path -LiteralPath $racineReel) { Remove-Item -LiteralPath $racineReel -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 Write-Host ''
 Write-Host "$reussis réussis, $echecs échecs" -ForegroundColor $(if ($echecs -eq 0) { 'Green' } else { 'Red' })
 if ($echecs -gt 0) { exit 1 }
