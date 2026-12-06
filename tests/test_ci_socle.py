@@ -321,7 +321,10 @@ def test_etape_du_garde_branche(rendre):
 def script_du_garde_de_codex(rendu):
     run = etape(rendu, "Le garde de Codex est branché")["run"]
     assert run.startswith("python - <<'FIN'\n")
-    return run.split("\n", 1)[1].rsplit("FIN", 1)[0]
+    script = run.split("\n", 1)[1].rsplit("FIN", 1)[0]
+    # En ASCII : le test le passe à Python par un tube, dans l'encodage du poste.
+    assert script.isascii()
+    return script
 
 
 def _hook_codex_retouche(original, **champs):

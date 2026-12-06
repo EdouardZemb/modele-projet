@@ -1203,7 +1203,7 @@ def test_claude_md_dit_la_commande_du_releve():
             "Les plans en cours qui « refuseraient s'ils étaient neufs » sont une information : "
             "ils ne rendent pas le code 1"
         ),
-        "seuls les dossiers exclus des formateurs sont comparés",
+        "seuls les chemins exclus des formateurs sont comparés",
         # aucun projet relevé est une information, et rend 0 (spec du lot 17, § 5.4) ; `gh` jamais
         # connecté sort par 4, et rend 64 (revue finale du lot 17, puis la relecture de ses
         # corrections)

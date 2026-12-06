@@ -135,8 +135,9 @@ jobs:
 
 
           def couvre(matcher, outil):
-              # Codex : un motif fait de lettres, de chiffres, de `_` et de `|` se compare mot à
-              # mot ; tout autre est une expression cherchée dans le nom de l'outil.
+              # Comme Codex : un motif fait de lettres, de chiffres, de `_` et de `|` se compare
+              # mot pour mot ; tout autre motif est une expression, que Codex cherche dans le nom
+              # de l'outil. Ce script reste en ASCII, comme celui du garde de Claude.
               if matcher in (None, "", "*"):
                   return True
               try:

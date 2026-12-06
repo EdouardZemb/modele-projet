@@ -9,8 +9,7 @@ garde-fous qu'il distribue : hooks git, garde de Claude, CI, règle de protectio
 ## État
 
 Version en service : `v0.17.0`, publiée le 30/11/2026, dans les huit projets depuis le 01/12.
-Le lot 23 (#174) est en cours. Sa première tranche réunit les consignes de Claude Code et Codex.
-La deuxième branche le garde dans Codex (`.codex/hooks.json`, qu'Edouard approuve dans Codex).
+Le lot 23 (#174) est en cours : les consignes de Claude Code et Codex réunies, le garde dans Codex.
 La `v0.17.0` a apporté l'essentiel de la méthode (`docs/modele/essentiel.md`), importé à la place
 de la méthode entière, et la porte de la mémoire de `CLAUDE.md`, qui avertit au-delà de 22 000
 octets et refusera le dépassement à la version suivante (#171) : les huit mémoires tiennent dans
