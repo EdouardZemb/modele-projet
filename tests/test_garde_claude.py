@@ -2081,6 +2081,8 @@ COMPTE_RESERVE = [
     "[Environment]::SetEnvironmentVariable('GH_TOKEN', 'x', 'User')",
     "set GH_TOKEN=x&& gh pr list",
     "setx GH_CONFIG_DIR C:/autre",
+    # l'affectation n'apparaît qu'une fois les arguments de l'enveloppe rassemblés
+    "powershell -Command '$env:GH_TOKEN' '=' 'x'",
 ]
 COMPTE_PERMIS = [
     "gh auth status",
@@ -2092,6 +2094,9 @@ COMPTE_PERMIS = [
     "grep -c GITHUB_TOKEN .github/workflows/ci.yml",
     'test -n "$GH_HOST" && echo pose',
     "gh secret list",
+    # une autre variable, dont le nom contient celui d'une variable de gh
+    "MON_GH_HOST=exemple.test printenv MON_GH_HOST",
+    "export GH_HOSTNAME=exemple.test",
 ]
 MOTIF_COMPTE = "changement de compte : à Edouard"
 

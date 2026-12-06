@@ -1212,8 +1212,6 @@ def _motif_commande(commande: str, ctx: Contexte, profondeur: int = 0) -> str | 
     lecture l'a levé."""
     if CONFIG_PAR_ENVIRONNEMENT.search(commande):
         return REFUS_CONFIG_ENVIRONNEMENT
-    if _pose_le_compte(commande):
-        return REFUS_COMPTE
     lecture = ctx.outil if profondeur == 0 else None
     dossier, hors = ctx.dossier, ctx.hors_du_dossier
     leve = hors
@@ -1260,8 +1258,6 @@ def motif_de_refus(
     try:
         if CONFIG_PAR_ENVIRONNEMENT.search(commande):
             return REFUS_CONFIG_ENVIRONNEMENT
-        if _pose_le_compte(commande):
-            return REFUS_COMPTE
         ctx = Contexte(branche, branche_courante, checks_verts, outil, fusion)
         ctx.depot_par_environnement = bool(DEPOT_PAR_ENVIRONNEMENT.search(commande))
         for texte, echappement, virgules, accolades in _variantes(commande, outil):
