@@ -395,7 +395,9 @@ est lue de toutes les façons, Bash et PowerShell, et tout ce qui n'est pas une 
 refuse, par le code 2 et un motif. Une entrée illisible, une erreur du garde, Python introuvable, le
 garde introuvable depuis le dossier de la session : là où Claude Code reçoit le code 1, Codex reçoit
 un refus. Codex ne tient en effet pour un refus que le code 2 suivi d'un motif ; tout autre échec
-d'un hook est pour lui une erreur, après laquelle il exécute la commande.
+d'un hook est pour lui une erreur, après laquelle il exécute la commande. Un projet qui portait déjà
+son `.codex/hooks.json` reçoit un conflit à la mise à jour : il se résout en faveur du modèle, et
+la CI refuse le fichier tant que le conflit y reste.
 
 - **L'approuver (👤).** Codex ne lance un hook de projet qu'approuvé, et l'approbation vaut pour sa
   définition exacte. Edouard ouvre Codex dans le dépôt, tape `/hooks`, relit la commande, qui est

@@ -844,8 +844,11 @@ REGLAGE_DU_PROJET = 'model = "modele-d-essai"' + chr(10)
 @pytest.mark.parametrize("deja", [False, True], ids=["sans-hook", "avec-son-hook"])
 def test_mise_a_jour_apporte_le_hook_de_codex(tmp_path, env_isole, reponses, deja):
     """Un projet né avant le hook de Codex a ses réglages sous `.codex/`, et parfois son propre
-    `hooks.json`. À la mise à jour, `.codex/hooks.json` est celui du modèle : le fichier géré
-    l'emporte. Les autres fichiers de `.codex/` restent au projet."""
+    `hooks.json`. À la mise à jour, `.codex/hooks.json` est celui du modèle. Un projet qui avait
+    le sien reçoit un conflit en ligne, son texte puis celui du modèle, entier : Copier ne choisit
+    pas entre deux fichiers ajoutés des deux côtés. Le conflit se résout en faveur du modèle
+    (`methode.md`), et la CI refuse le fichier tant qu'il y reste (`tests/test_ci_socle.py`, le
+    cas « conflit »). Les autres fichiers de `.codex/` restent au projet."""
     env = env_isole()
     modele = tmp_path / "modele"
     shutil.copytree(RACINE, modele, ignore=IGNORES)
@@ -874,7 +877,14 @@ def test_mise_a_jour_apporte_le_hook_de_codex(tmp_path, env_isole, reponses, dej
     git(modele, env, "tag", "v0.0.2")
     copier.run_update(str(projet), defaults=True, overwrite=True, vcs_ref="v0.0.2", quiet=True)
 
-    assert (projet / ".codex/hooks.json").read_bytes() == livre
+    obtenu = (projet / ".codex/hooks.json").read_bytes()
+    if deja:
+        avant, separateur, apres = obtenu.partition(b"=======" + bytes([10]))
+        assert separateur, obtenu
+        assert avant == b"<<<<<<< before updating" + bytes([10]) + HOOK_DU_PROJET.encode("utf-8")
+        assert apres == livre + b">>>>>>> after updating" + bytes([10])
+    else:
+        assert obtenu == livre
     assert (projet / ".codex/config.toml").read_bytes() == REGLAGE_DU_PROJET.encode("utf-8")
     assert sorted(p.name for p in (projet / ".codex").iterdir()) == ["config.toml", "hooks.json"]
     assert not list(projet.rglob("*.rej"))

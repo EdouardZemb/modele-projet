@@ -2718,23 +2718,35 @@ def test_methode_dit_le_garde_dans_codex():
         "Il le lance avec `--codex`",
         "refuse, par le code 2 et un motif",
         "là où Claude Code reçoit le code 1, Codex reçoit un refus",
-        "tape `/hooks`, relit la commande, qui est celle de `.codex/hooks.json`, et l'approuve : "
-        "un geste, un seul",
+        # tests/test_mise_a_jour.py : Copier laisse un conflit en ligne, sans choisir
+        (
+            "Un projet qui portait déjà son `.codex/hooks.json` reçoit un conflit à la mise à "
+            "jour : il se résout en faveur du modèle, et la CI refuse le fichier tant que le "
+            "conflit y reste"
+        ),
+        (
+            "tape `/hooks`, relit la commande, qui est celle de `.codex/hooks.json`, et "
+            "l'approuve : un geste, un seul"
+        ),
         "Un hook neuf ou changé est ignoré jusque-là",
         f"la commande témoin `{TEMOIN_DU_GARDE}`",
         f"(« {MOTIF_DU_TEMOIN} »)",
         "La commande n'a aucun effet, avec ou sans garde",
         "`/hooks` désactive un hook : Codex ne le lance plus",
-        "Un hook absent (une branche d'avant lui), non approuvé, désactivé, ou changé depuis son "
-        "approbation",
+        (
+            "Un hook absent (une branche d'avant lui), non approuvé, désactivé, ou changé depuis "
+            "son approbation"
+        ),
         "une session qui modifie `.codex/hooks.json` travaille sans garde",
         "son shell ne démarrant pas",
         "un lanceur ou un garde absent refuse, par la commande du hook elle-même",
         "Un outil MCP dont l'entrée n'est pas une commande, `apply_patch`",
         "toute intégration qui agit sur GitHub sans passer par un outil local",
         "un hook d'outil est un garde-fou utile, pas une frontière",
-        "Après une correction du garde, elle se redéroule depuis chaque outil, même si la "
-        "déclaration du hook n'a pas changé",
+        (
+            "Après une correction du garde, elle se redéroule depuis chaque outil, même si la "
+            "déclaration du hook n'a pas changé"
+        ),
         "**Créer un dépôt et changer de compte sont à Edouard**, dans les deux modes",
         "`gh repo` hors `view`, `list` et `clone`",
         "`gh auth` hors `status`",
