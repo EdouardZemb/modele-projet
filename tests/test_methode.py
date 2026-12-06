@@ -419,6 +419,7 @@ CHEMINS_GERES = (
     "`.github/modele/`",
     "`.github/workflows/modele-*.yml`",
     "`.claude/skills/consigner/`",
+    "`.codex/hooks.json`",
 )
 
 
@@ -2698,3 +2699,60 @@ def test_la_porte_refuse_apres_la_v0_17_0():
     premiere = tuple(int(n) for n in entrees[0])
     if premiere > (0, 17, 0):
         assert documentation.MEMOIRE_REFUSE is True
+
+
+def test_methode_dit_le_garde_dans_codex():
+    """Lot 23 : « Les garde-fous » dit le garde dans Codex (l'approbation par Edouard, la
+    vérification par la commande témoin, le retour, ce que le hook ne garde pas, les épreuves
+    qu'une correction du garde périme) et les deux refus de plus. Le témoin, son motif et le délai
+    sont ceux des tests et du hook livré."""
+    import json
+
+    from conftest import MOTIF_DU_TEMOIN, TEMOIN_DU_GARDE
+
+    section = " ".join(lire(METHODE).split("## Les garde-fous", 1)[1].split("\n## ", 1)[0].split())
+    for fragment in (
+        "| hook Codex `PreToolUse` (`.codex/hooks.json` : l'outil `Bash`, et tout outil MCP) |",
+        "(voir plus bas, « Le garde dans Codex »)",
+        "**Le garde dans Codex.**",
+        "Il le lance avec `--codex`",
+        "refuse, par le code 2 et un motif",
+        "là où Claude Code reçoit le code 1, Codex reçoit un refus",
+        "tape `/hooks`, relit la commande, qui est celle de `.codex/hooks.json`, et l'approuve : "
+        "un geste, un seul",
+        "Un hook neuf ou changé est ignoré jusque-là",
+        f"la commande témoin `{TEMOIN_DU_GARDE}`",
+        f"(« {MOTIF_DU_TEMOIN} »)",
+        "La commande n'a aucun effet, avec ou sans garde",
+        "`/hooks` désactive un hook : Codex ne le lance plus",
+        "Un hook absent (une branche d'avant lui), non approuvé, désactivé, ou changé depuis son "
+        "approbation",
+        "une session qui modifie `.codex/hooks.json` travaille sans garde",
+        "son shell ne démarrant pas",
+        "un lanceur ou un garde absent refuse, par la commande du hook elle-même",
+        "Un outil MCP dont l'entrée n'est pas une commande, `apply_patch`",
+        "toute intégration qui agit sur GitHub sans passer par un outil local",
+        "un hook d'outil est un garde-fou utile, pas une frontière",
+        "Après une correction du garde, elle se redéroule depuis chaque outil, même si la "
+        "déclaration du hook n'a pas changé",
+        "**Créer un dépôt et changer de compte sont à Edouard**, dans les deux modes",
+        "`gh repo` hors `view`, `list` et `clone`",
+        "`gh auth` hors `status`",
+        "`GH_TOKEN`, `GITHUB_TOKEN`, `GH_CONFIG_DIR` ou `GH_HOST`",
+        "C'est une recherche dans le texte",
+        "Le garde ne retire aucun droit sur GitHub",
+    ):
+        assert fragment in section, fragment
+    for hooks in (TEMPLATE / ".codex/hooks.json", RACINE / ".codex/hooks.json"):
+        ((groupe,),) = json.loads(lire(hooks))["hooks"].values()
+        (crochet,) = groupe["hooks"]
+        assert f"qui dépasse son délai de {crochet['timeout']} secondes" in section, hooks
+    # Le refus du garde nomme ce que la méthode nomme.
+    for motif in (garde_claude.REFUS_DEPOT, garde_claude.REFUS_COMPTE):
+        assert "à Edouard" in motif
+    essentiel = " ".join(lire(TEMPLATE / "docs/modele/essentiel.md").split())
+    assert (
+        "Le garde de Claude, que Codex lance aussi, son hook approuvé par Edouard : ni envoi ni "
+        "force-push vers la branche principale ; ni étiquette, ni publication, ni dépôt créé, ni "
+        "changement de compte, qui sont à Edouard"
+    ) in essentiel

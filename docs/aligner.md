@@ -46,7 +46,7 @@ Chaque case se coche dans la PR d'alignement. Une case qui ne s'applique pas au 
       fichier existant a changé, s'arrêter.
 - [ ] **Aucun fichier géré n'est masqué** : sous un chemin géré (`.githooks/`, `scripts/modele/`,
       `docs/modele/`, `.github/modele/`, `.github/workflows/modele-*.yml`,
-      `.claude/skills/consigner/`), `git status --short --ignored` ne montre en `!!` que des caches
+      `.claude/skills/consigner/`, `.codex/hooks.json`), `git status --short --ignored` ne montre en `!!` que des caches
       (`__pycache__/`). Copier écrit un fichier
       que le `.gitignore` du projet ignore sans rien en dire : la règle `*secret*` de
       `veille-emploi` masquait `scripts/modele/verifier_secrets.py` (LE-23). `git check-ignore -v
@@ -108,8 +108,8 @@ Chaque case se coche dans la PR d'alignement. Une case qui ne s'applique pas au 
       embarque pas dans l'image.
 - [ ] **Les formateurs et les linters du projet** (Prettier, biome, ruff…) excluent les chemins
       gérés : `.githooks/`, `scripts/modele/`, `docs/modele/`, `.github/modele/`,
-      `.github/workflows/modele-*.yml`, `.claude/skills/consigner/` (`methode.md`, « Les fichiers
-      gérés par le modèle »).
+      `.github/workflows/modele-*.yml`, `.claude/skills/consigner/`, `.codex/hooks.json`
+      (`methode.md`, « Les fichiers gérés par le modèle »).
 
 ## 4. Brancher les hooks
 
@@ -149,7 +149,8 @@ texte.
   ```
 
 - [ ] 👤 **Les réglages de fusion** : squash seul, branche supprimée après fusion, et un commit de
-      squash fait du titre et du corps de la PR (que la CI examine), pas des messages des commits :
+      squash fait du titre et du corps de la PR (que la CI examine), pas des messages des commits.
+      Par `!` : le garde refuse à une session ces deux écritures, qui règlent le dépôt :
 
   ```sh
   gh repo edit <dépôt> --enable-squash-merge --enable-merge-commit=false --enable-rebase-merge=false --delete-branch-on-merge

@@ -248,7 +248,8 @@ sessions à distance.
 | hook git `pre-commit` | confidentialité du contenu indexé, fichiers UTF-16 compris ; un autre binaire est signalé « non examiné ». La porte suit la nature du dépôt : elle refuse tout constat dans un dépôt de code ; dans un dépôt de données, elle avertit sur ce qui identifie et refuse toujours les secrets (voir plus bas), au hook comme en CI. Dans un dépôt de code, elle refuse aussi les fichiers de l'instance, lus sur leur chemin, et toute clé publique `age` (voir plus bas). Au commit d'un alignement ou d'une mise à jour (celui qui modifie `.copier-answers.yml`), refus d'un fichier du modèle, ou d'un secret chiffré que la chaîne lit (en cible `donnees`, sauf `cible_code: aucune`, `secrets/*.env.enc` ; en cible `serveur` à un dépôt, de nature `donnees`, `deploiement/secrets/*.env.enc`), que le `.gitignore` du projet masque. Le remède n'admet que ce que la porte examine, toujours par des lignes ancrées : un dossier du modèle exclu se lève par `!/<dossier>/` ; un dossier mixte, où un fichier local peut vivre à côté d'un fichier examiné, se lève, en exclut le contenu, puis n'admet que ce qu'elle y examine (`!/cles/`, `/cles/*` puis `!/cles/*.pub`), et un ancêtre exclu, de même, suivi des lignes de ses dossiers ; sous un `.gitignore` imbriqué, ces lignes partent de son dossier. Ce que la porte n'examine pas reste masqué, sans refus : dans un dossier mixte, un secret en clair, une clé privée ou un fichier local ; sous un ancêtre levé, un semé du projet (`docs/cadrage.md` sous `docs/`). Sous un dossier du modèle, tout fichier est du modèle, sauf un dossier de secrets ou de clés imbriqué, ou un cache Python : un autre fichier local posé là, même un `.env`, est refusé comme fichier du modèle |
 | hook git `commit-msg` | format Conventional Commits, confidentialité du message |
 | hook git `pre-push` | refus d'envoyer sur la branche principale |
-| hook Claude `PreToolUse` (outils `Bash`, `PowerShell`, `Monitor`, et tout outil MCP qui porte une commande) | bloque `git push` vers la branche principale, tout force-push vers elle, `--no-verify`, toute modification de `core.hooksPath` sauf la réparation `git config core.hooksPath .githooks` (variables `GIT_CONFIG_*` comprises), `gh pr merge` tant que les contrôles ne sont pas tous verts (et toute fusion en mode `edouard`), `gh pr merge --admin`, l'envoi d'une étiquette (`git push --tags`, `--follow-tags`, un refspec `refs/tags/…`, `v1.2.3` ou `donnees-…`) et toute écriture de publication (`gh release` hors `view`, `list`, `download` ; l'API `…/releases`), les alias et extensions de `gh`, ce qui affiche le jeton de `gh` ou les identifiants de git (`gh auth token`, `gh auth status --show-token`, `gh auth git-credential`, `git credential fill`, `git credential-manager get`), et l'effacement, le déplacement ou le renommage de `.githooks` et de `scripts/modele` (`rm`, `mv`, `Remove-Item`, `git rm`…). Il refuse aussi les écritures par l'API : les fusions (`…/merge`), les références de git (`git/refs`), les contenus (`…/contents/`), les règles et protections de branche (`…/rulesets`, `…/protection`), les objets de git (`git/commits`, `git/trees`, `git/tags`), la mise à jour d'une branche (`…/update-branch`) et les publications (`…/releases`) ; les lectures passent. Il lit aussi les substitutions `$(…)`, même entre guillemets, les blocs PowerShell (`try { … }`, `& { … }`, `% { … }`) et ses affectations (`$x = …`), le texte d'une here-string (`bash <<< '…'`) passée à un interprète, et les enveloppes (`timeout`, `nice -n`, `env -C`, `env -S`, `exec -a`, `Start-Process`, `Start-Process -WorkingDirectory`, `Invoke-Expression`…). Après un retour de dossier qu'il ne suit pas (`cd -`, `cd ~`, `popd`, `Pop-Location`), la branche courante est illisible : un `git push` doit alors nommer sa branche |
+| hook Claude `PreToolUse` (outils `Bash`, `PowerShell`, `Monitor`, et tout outil MCP qui porte une commande) | bloque `git push` vers la branche principale, tout force-push vers elle, `--no-verify`, toute modification de `core.hooksPath` sauf la réparation `git config core.hooksPath .githooks` (variables `GIT_CONFIG_*` comprises), `gh pr merge` tant que les contrôles ne sont pas tous verts (et toute fusion en mode `edouard`), `gh pr merge --admin`, l'envoi d'une étiquette (`git push --tags`, `--follow-tags`, un refspec `refs/tags/…`, `v1.2.3` ou `donnees-…`) et toute écriture de publication (`gh release` hors `view`, `list`, `download` ; l'API `…/releases`), les alias et extensions de `gh`, ce qui affiche le jeton de `gh` ou les identifiants de git (`gh auth token`, `gh auth status --show-token`, `gh auth git-credential`, `git credential fill`, `git credential-manager get`), la création, la suppression et le réglage d'un dépôt (`gh repo` hors `view`, `list` et `clone`), le changement de compte (`gh auth` hors `status` ; `GH_TOKEN`, `GITHUB_TOKEN`, `GH_CONFIG_DIR` ou `GH_HOST` posés, voir plus bas), et l'effacement, le déplacement ou le renommage de `.githooks` et de `scripts/modele` (`rm`, `mv`, `Remove-Item`, `git rm`…). Il refuse aussi les écritures par l'API : les fusions (`…/merge`), les références de git (`git/refs`), les contenus (`…/contents/`), les règles et protections de branche (`…/rulesets`, `…/protection`), les objets de git (`git/commits`, `git/trees`, `git/tags`), la mise à jour d'une branche (`…/update-branch`), les publications (`…/releases`) et le dépôt lui-même (`user/repos`, `orgs/…/repos`, `repos/<propriétaire>/<dépôt>`, son transfert) ; les lectures passent. Il lit aussi les substitutions `$(…)`, même entre guillemets, les blocs PowerShell (`try { … }`, `& { … }`, `% { … }`) et ses affectations (`$x = …`), le texte d'une here-string (`bash <<< '…'`) passée à un interprète, et les enveloppes (`timeout`, `nice -n`, `env -C`, `env -S`, `exec -a`, `Start-Process`, `Start-Process -WorkingDirectory`, `Invoke-Expression`…). Après un retour de dossier qu'il ne suit pas (`cd -`, `cd ~`, `popd`, `Pop-Location`), la branche courante est illisible : un `git push` doit alors nommer sa branche |
+| hook Codex `PreToolUse` (`.codex/hooks.json` : l'outil `Bash`, et tout outil MCP) | le même garde, lancé avec `--codex`, une fois le hook approuvé par Edouard : les mêmes refus, et un refus aussi pour tout ce qui n'est pas une commande admise (voir plus bas, « Le garde dans Codex ») |
 | hook Claude `SessionStart` (au démarrage et à la reprise) | affiche ce qui est rouge sur GitHub : les exécutions de la branche principale, les PR ouvertes et les workflows désactivés. Il ne bloque jamais. Il signale aussi un gabarit resté vide que le README lie, un README qui ne lie aucun document du dépôt, un « État » de `AGENTS.md` de plus de 40 lignes, une mémoire au-delà du budget, un import absent ou hors du dépôt, et, dans le README, une copie qui se périme (une version, une heure, un arbre de fichiers, un lot au futur) ou une issue citée. Ce que n'importe qui écrit depuis un fork n'entre pas dans le contexte de Claude : les exécutions de PR (`pull_request…`) sont écartées, et une PR ou un workflow venus d'ailleurs que le dépôt s'affichent sans le texte qu'ils portent. Une PR d'un fork paraît ainsi sans titre ni nom de contrôle, un workflow absent de la copie, sans son nom |
 | CI de base | gitleaks examine les commits de chaque PR et de chaque envoi, et tout l'historique chaque semaine et à la demande (`modele-historique.yml`) ; la porte relit aussi l'historique d'un dépôt de code chaque semaine (`modele-historique.yml`), à côté de gitleaks, et refuse tout constat absent de `.github/constats-acceptes.txt` ; confidentialité du diff et des messages de commit ; format des commits ; le garde de Claude **et les signaux** toujours branchés dans `.claude/settings.json` ; la licence et la carte de la racine (`scripts/modele/documentation.py`) ; la mémoire de `CLAUDE.md` (lui, `.claude/CLAUDE.md`, `.claude/rules/` et ce qu'ils importent) dans un budget en octets (`scripts/modele/documentation.py --memoire`), qui avertit, puis refusera le dépassement ; actions épinglées par SHA |
 | workflow `texte-pr` | `modele-texte-pr.yml`, seul à écouter `edited` : il relit le texte de chaque PR à son ouverture, à chaque envoi et à chaque retouche de son titre ou de son corps. La confidentialité et le format du titre et du corps, puis la section des écarts à la spec et la tête relue d'une PR qui ferme une issue (`scripts/modele/texte_pr.py`, voir plus bas). Son job, `texte-pr`, est un contrôle requis par la règle de protection d'un dépôt public ; dans un dépôt privé, qui n'a pas de règle, le garde le lit avant une fusion en mode `session` |
@@ -379,6 +380,49 @@ mettre un projet en production. Les étiquettes de données `donnees-AAAA.MM.JJ.
 comme les `vX.Y.Z` : elles mettent en production une configuration ou un contenu. La session les
 prépare (`git tag` en local est permis), mais ne les envoie pas et n'écrit aucune publication.
 
+**Créer un dépôt et changer de compte sont à Edouard**, dans les deux modes. Une session travaille
+sous le compte que `gh` porte, dans les dépôts qui existent. Le garde refuse `gh repo` hors `view`,
+`list` et `clone`, et l'écriture d'un dépôt par l'API ; il refuse `gh auth` hors `status`, et toute
+commande qui pose `GH_TOKEN`, `GITHUB_TOKEN`, `GH_CONFIG_DIR` ou `GH_HOST`, devant une commande ou
+par `export`, `setx`, `Set-Item` et leurs pareils. C'est une recherche dans le texte : nommer une de
+ces variables sans la poser (`grep GH_TOKEN`) passe, et un nom construit par morceaux lui échappe.
+Le garde ne retire aucun droit sur GitHub : il refuse des commandes, dans les outils où il est
+branché.
+
+**Le garde dans Codex.** `.codex/hooks.json`, géré, branche le même garde dans Codex (hook
+`PreToolUse`), sur son outil `Bash` et sur tout outil MCP. Il le lance avec `--codex` : la commande
+est lue de toutes les façons, Bash et PowerShell, et tout ce qui n'est pas une commande admise
+refuse, par le code 2 et un motif. Une entrée illisible, une erreur du garde, Python introuvable, le
+garde introuvable depuis le dossier de la session : là où Claude Code reçoit le code 1, Codex reçoit
+un refus. Codex ne tient en effet pour un refus que le code 2 suivi d'un motif ; tout autre échec
+d'un hook est pour lui une erreur, après laquelle il exécute la commande.
+
+- **L'approuver (👤).** Codex ne lance un hook de projet qu'approuvé, et l'approbation vaut pour sa
+  définition exacte. Edouard ouvre Codex dans le dépôt, tape `/hooks`, relit la commande, qui est
+  celle de `.codex/hooks.json`, et l'approuve : un geste, un seul. Un hook neuf ou changé est ignoré
+  jusque-là : après une mise à jour qui change ce fichier, le geste se refait. Dans un worktree,
+  Codex peut lire le hook du clone principal, dit sa documentation.
+- **Le vérifier.** Dans Codex, faire lancer la commande témoin `gh temoin-du-garde` : le garde la
+  refuse (« commande gh inconnue »). Si c'est `gh` qui répond ne pas la connaître, le hook ne tourne
+  pas. La commande n'a aucun effet, avec ou sans garde.
+- **Le retour.** `/hooks` désactive un hook : Codex ne le lance plus, et rien d'autre ne change. Le
+  fichier, géré, reste dans le projet.
+- **Ce qu'il ne garde pas.** Un hook absent (une branche d'avant lui), non approuvé, désactivé, ou
+  changé depuis son approbation : une session qui modifie `.codex/hooks.json` travaille sans garde,
+  et seule la CI le dit, à la PR (« Le garde de Codex est branché »). Un hook que Codex ne parvient
+  pas à lancer, son shell ne démarrant pas, ou qui dépasse son délai de 30 secondes : Codex compte
+  une erreur, et exécute la commande. Tant que ce shell démarre, un lanceur ou un garde absent
+  refuse, par la commande du hook elle-même : sous Windows, dans une branche d'avant
+  `scripts/modele/lancer.cmd`, toute commande de Codex est donc refusée, jusqu'à la mise à jour de
+  la branche. Un outil MCP dont l'entrée n'est pas une commande, `apply_patch` et les autres outils
+  qui n'en portent pas, les outils hébergés, et toute intégration qui agit sur GitHub sans passer
+  par un outil local. La documentation de Codex le dit : un hook d'outil est un garde-fou utile,
+  pas une frontière.
+- **Une correction du garde périme les épreuves.** Une épreuve déroulée depuis un outil (Claude
+  Code, Codex) vaut pour le garde qu'elle a lancé. Après une correction du garde, elle se redéroule
+  depuis chaque outil, même si la déclaration du hook n'a pas changé, et que Codex ne redemande
+  donc aucune approbation.
+
 **La PR qui apporte l'option `fusion` à un projet se fusionne à la main**, puisque la branche
 principale n'a pas encore la réponse : le garde la lit comme `edouard` tant qu'elle n'y est pas.
 
@@ -496,8 +540,8 @@ serait la commande. Écrire le texte dans un fichier, puis `git commit -F <fichi
   réglages. Un conflit s'y résout à la main, dans la PR de mise à jour.
 - **Les chemins gérés sont exclus des formateurs et des linters du projet** (Prettier, biome,
   ruff…) : `.githooks/`, `scripts/modele/`, `docs/modele/`, `.github/modele/`,
-  `.github/workflows/modele-*.yml`, `.claude/skills/consigner/`. Un formateur qui les réécrirait
-  ferait d'une modification locale un conflit à chaque `copier update`.
+  `.github/workflows/modele-*.yml`, `.claude/skills/consigner/`, `.codex/hooks.json`. Un formateur
+  qui les réécrirait ferait d'une modification locale un conflit à chaque `copier update`.
 - Changer de cible, c'est changer une réponse puis lancer `copier update`. Les fichiers gérés de
   l'ancienne cible disparaissent, ceux de la nouvelle arrivent. Les fichiers semés de l'ancienne
   cible que la nouvelle ne rend pas disparaissent aussi, même retouchés, sans conflit ni `.rej` : ce
