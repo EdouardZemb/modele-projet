@@ -8,7 +8,7 @@ import sys
 import pre_push
 import pytest
 import yaml
-from conftest import RACINE, SH, git
+from conftest import RACINE, SCRIPTS, SH, git
 
 MOTIF = "motif-interdit-essai"
 HOOKS = ("pre-commit", "commit-msg", "pre-push")
@@ -239,3 +239,91 @@ def test_pre_commit_lance_les_masques(rendre):
     hook = (rendre() / ".githooks/pre-commit").read_text(encoding="utf-8")
     assert "scripts/modele/masques.py" in hook
     assert hook.index("masques.py") < hook.index("confidentialite.py")
+
+
+# --- les lanceurs sous le hook de Codex ----------------------------------------------------------
+
+LANCEURS_SANS_PYTHON = [
+    # (arguments après le script, code attendu)
+    pytest.param((), 1, id="claude"),
+    pytest.param(("--branche", "main"), 1, id="claude-avec-options"),
+    # Sous `--codex`, 1 serait une erreur du hook, et Codex exécuterait la commande : le lanceur
+    # refuse, par 2 et un motif.
+    pytest.param(("--codex",), 2, id="codex"),
+    pytest.param(("--branche", "main", "--codex"), 2, id="codex-avec-options"),
+]
+AUCUN_PYTHON = "modele-projet : aucun Python 3.10 ou"
+
+
+def _sans_python(tmp_path):
+    """Un environnement dont le PATH ne mène à aucun Python."""
+    vide = tmp_path / "vide"
+    vide.mkdir(exist_ok=True)
+    return {**os.environ, "PATH": str(vide)}
+
+
+@pytest.mark.skipif(SH is None, reason="aucun sh trouvé")
+@pytest.mark.parametrize(("options", "code"), LANCEURS_SANS_PYTHON)
+def test_lancer_sans_python(tmp_path, options, code):
+    """D10 : Python absent, `lancer.sh` rend 1 à Claude Code, et refuse sous `--codex`."""
+    r = subprocess.run(
+        [SH, str(SCRIPTS / "lancer.sh"), str(SCRIPTS / "garde_claude.py"), *options],
+        input=b"{}",
+        check=False,
+        capture_output=True,
+        env=_sans_python(tmp_path),
+    )
+    assert AUCUN_PYTHON in r.stderr.decode("utf-8"), r.stderr
+    assert r.returncode == code, r.stderr
+
+
+windows = pytest.mark.skipif(sys.platform != "win32", reason="cmd.exe : sous Windows seulement")
+
+
+def _lancer_cmd(env, *args, entree=b""):
+    return subprocess.run(
+        [env.get("COMSPEC", "cmd.exe"), "/C", str(SCRIPTS / "lancer.cmd"), *args],
+        input=entree,
+        check=False,
+        capture_output=True,
+        env=env,
+    )
+
+
+def test_lancer_cmd_ascii_sans_etiquette():
+    """cmd.exe lit un fichier de commandes dans la page de codes du poste, et se perd dans les
+    étiquettes d'un fichier aux fins de ligne LF, celles du dépôt."""
+    contenu = (SCRIPTS / "lancer.cmd").read_bytes()
+    assert contenu.isascii()
+    assert b"\r" not in contenu
+    assert not [ligne for ligne in contenu.splitlines() if ligne.startswith(b":")]
+    assert b"goto" not in contenu.lower()
+
+
+@windows
+@pytest.mark.parametrize("code", [0, 2, 5])
+def test_lancer_cmd_trouve_un_python(tmp_path, code):
+    """`lancer.cmd` passe les arguments et l'entrée au script, rend son code, et n'écrit aucun
+    cache : il pose la variable que pose `lancer.sh`."""
+    script = tmp_path / "essai.py"
+    script.write_text(
+        "import os, sys\n"
+        "print(sys.version_info[0], sys.argv[1:], os.environ.get('PYTHONDONTWRITEBYTECODE'))\n"
+        "sys.exit(int(sys.stdin.read()))\n",
+        encoding="utf-8",
+    )
+    env = dict(os.environ)
+    env.pop("PYTHONDONTWRITEBYTECODE", None)  # c'est lancer.cmd qui doit le poser
+    r = _lancer_cmd(env, str(script), "un mot", "--codex", entree=str(code).encode())
+    assert r.returncode == code, r.stderr
+    assert r.stdout.decode("utf-8").strip() == "3 ['un mot', '--codex'] 1"
+
+
+@windows
+@pytest.mark.parametrize(("options", "code"), LANCEURS_SANS_PYTHON)
+def test_lancer_cmd_sans_python(tmp_path, options, code):
+    """D10, sous Windows : Python absent, `lancer.cmd` rend 1, et refuse sous `--codex`."""
+    env = _sans_python(tmp_path)
+    r = _lancer_cmd(env, str(SCRIPTS / "garde_claude.py"), *options, entree=b"{}")
+    assert AUCUN_PYTHON in r.stderr.decode("utf-8", errors="replace"), r.stderr
+    assert r.returncode == code, r.stderr

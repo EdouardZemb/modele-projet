@@ -1,5 +1,6 @@
 """La CI du socle, la règle de protection et Dependabot."""
 
+import functools
 import json
 import os
 import re
@@ -309,6 +310,84 @@ def test_etape_du_garde_branche(rendre):
         r = subprocess.run(
             [sys.executable, "-"],
             input=script_du_garde(rendu),
+            check=False,
+            cwd=rendu,
+            capture_output=True,
+            text=True,
+        )
+        assert r.returncode == attendu, (nom, r.stderr)
+
+
+def script_du_garde_de_codex(rendu):
+    run = etape(rendu, "Le garde de Codex est branché")["run"]
+    assert run.startswith("python - <<'FIN'\n")
+    return run.split("\n", 1)[1].rsplit("FIN", 1)[0]
+
+
+def _hook_codex_retouche(original, **champs):
+    """Le fichier de hooks, un champ du groupe (`matcher`) ou de son gestionnaire changé ; None
+    retire le champ."""
+    doc = json.loads(original)
+    (groupe,) = doc["hooks"]["PreToolUse"]
+    for champ, valeur in champs.items():
+        cible = groupe if champ == "matcher" else groupe["hooks"][0]
+        if valeur is None:
+            cible.pop(champ, None)
+        else:
+            cible[champ] = valeur
+    return json.dumps(doc)
+
+
+def test_etape_du_garde_de_codex_branche(rendre):
+    """La CI du socle vérifie le branchement du garde dans Codex comme celui de Claude Code : un
+    hook `PreToolUse` qui retient `Bash`, et dont les deux commandes lancent le garde avec
+    `--codex`. Le motif se lit comme Codex le lit : mot à mot, ou cherché dans le nom."""
+    rendu = rendre()
+    hooks = rendu / ".codex/hooks.json"
+    original = hooks.read_text(encoding="utf-8")
+    crochet = json.loads(original)["hooks"]["PreToolUse"][0]["hooks"][0]
+    retouche = functools.partial(_hook_codex_retouche, original)
+    cas = [
+        ("intact", original, 0),
+        ("conflit", "<<<<<<< avant\n" + original + "=======\n{}\n>>>>>>> après\n", 1),
+        ("absent", None, 1),
+        ("vide", "{}", 1),
+        ("sans hook", json.dumps({"hooks": {"PreToolUse": []}}), 1),
+        ("sans command", retouche(command=None), 1),
+        ("sans commandWindows", retouche(commandWindows=None), 1),
+        ("command sans l'option", retouche(command=crochet["command"].replace(" --codex", "")), 1),
+        (
+            "commandWindows sans l'option",
+            retouche(commandWindows=crochet["commandWindows"].replace(" --codex", "")),
+            1,
+        ),
+        (
+            "une option d'un autre nom",
+            retouche(command=crochet["command"].replace("--codex", "--codex-plus")),
+            1,
+        ),
+        ("commandWindows sans le garde", retouche(commandWindows="echo --codex"), 1),
+        ("un gestionnaire d'un autre type", retouche(type="prompt"), 1),
+        ("matcher sans Bash", retouche(matcher="^mcp__.*$"), 1),
+        ("matcher d'un autre outil", retouche(matcher="apply_patch"), 1),
+        ("matcher illisible", retouche(matcher="("), 1),
+        ("matcher mot à mot", retouche(matcher="Bash"), 0),
+        ("matcher mot à mot, deux outils", retouche(matcher="Bash|apply_patch"), 0),
+        # un motif fait de lettres se compare mot à mot : `Bas` ne retient pas `Bash`
+        ("matcher mot à mot, tronqué", retouche(matcher="Bas"), 1),
+        # tout autre motif est cherché dans le nom, et non comparé au nom entier
+        ("matcher cherché", retouche(matcher="Bas."), 0),
+        ("matcher universel", retouche(matcher="*"), 0),
+        ("sans matcher", retouche(matcher=None), 0),
+    ]
+    for nom, contenu, attendu in cas:
+        if contenu is None:
+            hooks.unlink(missing_ok=True)
+        else:
+            hooks.write_text(contenu, encoding="utf-8")
+        r = subprocess.run(
+            [sys.executable, "-"],
+            input=script_du_garde_de_codex(rendu),
             check=False,
             cwd=rendu,
             capture_output=True,

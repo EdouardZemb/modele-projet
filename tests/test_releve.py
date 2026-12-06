@@ -43,7 +43,7 @@ SAUVEGARDES = "template/docs/modele/{% if sauvegardes %}sauvegardes.md{% endif %
 SERVEUR = "template/docs/modele/{% if cible == 'serveur' %}serveur.md{% endif %}"
 INTERDITS = set('&|<>^%"\n\r')
 LIMITES = (
-    "relevé : fichiers gérés : seuls les dossiers exclus des formateurs (methode.md) sont "
+    "relevé : fichiers gérés : seuls les chemins exclus des formateurs (methode.md) sont "
     "comparés, pas le gabarit de PR ni les autres fichiers gérés hors d'eux"
 )
 CONTEXTES = [
@@ -211,6 +211,9 @@ def banc(tmp_path_factory):
         X_RENDU: "x v1\n",
         CONSIGNER: "consigner\n",
         "template/.claude/settings.json": "{}\n",
+        # le hook de Codex, géré, et un voisin que le modèle rendrait à côté de lui, qui ne l'est pas
+        "template/.codex/hooks.json": "{}\n",
+        "template/.codex/voisin.toml": "voisin v1\n",
         "template/README.md.jinja": "readme v1\n",
     }
     _ecrire(racine, v1)
@@ -230,6 +233,8 @@ def banc(tmp_path_factory):
         "template/.github/workflows/modele-socle.yml": "socle v2\n",
         X_RENDU: "x v2\n",
         "template/.claude/settings.json": '{"a": 1}\n',
+        "template/.codex/hooks.json": '{"a": 1}\n',
+        "template/.codex/voisin.toml": "voisin v2\n",
         "template/README.md.jinja": "readme v2\n",
     }
     _ecrire(racine, v2)
@@ -480,6 +485,8 @@ def reponses_completes(banc) -> dict:
                 "docs/modele/seme.md": "2" * 40,
                 ".github/modele/ruleset-main.json": v1[REGLE],
                 ".claude/settings.json": "3" * 40,
+                ".codex/hooks.json": "6" * 40,
+                ".codex/voisin.toml": "7" * 40,
                 "scripts/modele/plan.py": v1["template/scripts/modele/plan.py"],
                 "scripts/modele/texte_pr.py": v1["template/scripts/modele/texte_pr.py"],
                 "scripts/modele/reglages.py": "4" * 40,
@@ -857,6 +864,8 @@ def test_releve_regle(complet, clair):
 
 def test_releve_fichiers_geres(complet):
     assert lignes_de(complet.lignes, "alpha", "fichiers gérés") == [
+        # un fichier exact, et non un dossier : `.codex/` est au projet, hors de ce fichier
+        ".codex/hooks.json : modifié dans le projet",
         ".githooks/pre-commit : modifié dans le projet",
         # le dossier `{% if cible != 'donnees' %}modele{% endif %}`, évalué
         ".github/modele/ruleset-main.json : identique",
@@ -875,7 +884,8 @@ def test_releve_fichiers_geres(complet):
     assert not any("ruleset-main.json" in ligne for ligne in zeta)
     assert lignes_de(complet.lignes, "beta", "fichiers gérés") == ["aucun changé depuis v0.2.0"]
     # un semé, `.claude/settings.json` et un fichier hors des chemins gérés sont écartés
-    for ecarte in ("seme.md", "settings.json", "README.md"):
+    assert ".codex/hooks.json : absent du projet" in zeta
+    for ecarte in ("seme.md", "settings.json", "README.md", "voisin.toml"):
         assert ecarte not in complet.sortie, ecarte
     assert LIMITES in complet.lignes
 

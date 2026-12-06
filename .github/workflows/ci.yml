@@ -499,6 +499,58 @@ jobs:
               )
               sys.exit(1)
           FIN
+      - name: Le garde de Codex est branché
+        run: |
+          python - <<'FIN'
+          import json
+          import re
+          import sys
+
+          OUTIL = "Bash"
+          COMMANDES = ("command", "commandWindows")
+          OPTION = re.compile("--codex(?![A-Za-z0-9_-])")
+
+
+          def couvre(matcher, outil):
+              # Codex : un motif fait de lettres, de chiffres, de `_` et de `|` se compare mot à
+              # mot ; tout autre est une expression cherchée dans le nom de l'outil.
+              if matcher in (None, "", "*"):
+                  return True
+              try:
+                  if re.fullmatch("[A-Za-z0-9_|]+", matcher):
+                      return outil in matcher.split("|")
+                  return re.search(matcher, outil) is not None
+              except (re.error, TypeError):
+                  return False
+
+
+          def garde(crochet):
+              return crochet.get("type") == "command" and all(
+                  "garde_claude.py" in crochet.get(champ, "")
+                  and OPTION.search(crochet.get(champ, "")) is not None
+                  for champ in COMMANDES
+              )
+
+
+          try:
+              with open(".codex/hooks.json", encoding="utf-8") as f:
+                  hooks = json.load(f)
+              branche = any(
+                  couvre(groupe.get("matcher"), OUTIL)
+                  and any(garde(crochet) for crochet in groupe.get("hooks", []))
+                  for groupe in hooks["hooks"]["PreToolUse"]
+              )
+          except (OSError, ValueError, KeyError, TypeError, AttributeError):
+              branche = False
+          if not branche:
+              print(
+                  "garde : .codex/hooks.json est illisible (conflit de copier update ?), ou n'a "
+                  "plus de hook PreToolUse qui appelle garde_claude.py --codex pour Bash, dans "
+                  "ses deux commandes (command et commandWindows)",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+          FIN
       - name: Les plans (.claude/plans)
         env:
           EVENEMENT: ${{ github.event_name }}

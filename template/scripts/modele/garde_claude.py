@@ -1,10 +1,13 @@
-"""Garde de Claude Code (hook PreToolUse) : refuse ce qu'un agent ne doit pas faire seul.
+"""Garde de Claude Code et de Codex (hook PreToolUse) : refuse ce qu'un agent ne doit pas faire seul.
 
-Cinq choses sont refusées : un envoi vers la branche principale, tout contournement des hooks
+Sept choses sont refusées : un envoi vers la branche principale, tout contournement des hooks
 git, la fusion d'une PR avant que tous ses contrôles soient verts, toute fusion quand le projet est
 en mode `fusion : edouard`, et dans les deux modes l'envoi d'une étiquette et l'écriture d'une
-publication. La vraie serrure est la protection de branche de GitHub ; ce garde évite seulement à
-l'agent de s'y heurter, et de la chercher.
+publication, la création, la suppression ou le réglage d'un dépôt (`gh repo` hors `view`, `list`
+et `clone`, et l'écriture d'un dépôt par l'API), et le changement de compte (`gh auth` hors
+`status`, et les variables qui donnent à `gh` un autre jeton, un autre profil ou un autre hôte,
+quand une commande les pose). La vraie serrure est la protection de branche de GitHub ; ce garde
+évite seulement à l'agent de s'y heurter, et de la chercher. Il ne retire aucun droit sur GitHub.
 
 Le mode de fusion se lit sur GitHub (`.copier-answers.yml` de la branche principale), jamais dans la
 copie locale ni dans `origin/<branche>`, qu'une session peut réécrire. Tout ce qui est illisible
@@ -28,7 +31,7 @@ affectation (`$x = …`) se lisent comme les commandes qu'ils portent.
 
 Bibliothèque standard seule, Python 3.10 ou plus.
 
-Usage : garde_claude.py [--branche NOM] [--fusion session|edouard]  (lit sur l'entrée standard le JSON du hook :
+Usage : garde_claude.py [--branche NOM] [--fusion session|edouard] [--codex]  (lit sur l'entrée standard le JSON du hook :
     {"tool_name": ..., "tool_input": {"command": ...}, "cwd": ...})
 
 Outils surveillés : `Bash` et `Monitor` (lecture Bash), `PowerShell` (lecture PowerShell), et
@@ -40,6 +43,12 @@ ignoré. Un outil sans champ utilisable passe sans que rien soit lancé.
 
 Retour : 0 rien refusé, 2 commande refusée (Claude Code affiche l'erreur à l'agent),
 1 entrée illisible (erreur non bloquante), 64 erreur d'usage (branche inconnue).
+
+`--codex` dit que l'appel vient du hook de Codex (`.codex/hooks.json`). Codex nomme `Bash` son
+outil de commande quel que soit le shell : la commande est alors lue de toutes les façons. Et il
+ne refuse que sur le code 2 avec un motif sur la sortie d'erreur ; pour tout autre code, il compte
+une erreur du hook et exécute la commande. Sous `--codex`, le garde ne rend donc que 0 ou 2 : une
+entrée illisible, une erreur d'usage, l'aide même, refusent.
 
 Principe : dans le doute, refuser. Une commande qu'on ne sait pas lire à fond est analysée
 quand même, par un découpage plus grossier, jamais ignorée.
@@ -60,6 +69,10 @@ from collections.abc import Callable
 from typing import Any
 
 EXIT_USAGE = 64
+# Le code d'un refus. Claude Code et Codex y lisent le motif sur la sortie d'erreur.
+CODE_REFUS = 2
+# L'option que porte la commande du hook de Codex.
+OPTION_CODEX = "--codex"
 # La lecture de chaque outil connu ; tout autre outil est lu de toutes les façons (None).
 LECTURES = {"Bash": "Bash", "PowerShell": "PowerShell", "Monitor": "Bash"}
 CHAMPS_COMMANDE = ("command", "cmd", "input", "script")
@@ -132,6 +145,33 @@ REPONSE_SESSION = re.compile(r"^fusion:[ \t]*session[ \t]*\r?$", re.MULTILINE)
 # Une étiquette du code (`v1.2.3`) ou de données (`donnees-2026.11.03.1`, et tout `donnees-…`).
 DESTINATION_ETIQUETTE = re.compile(r"^(?:v[0-9]|donnees-)")
 RELEASE_LECTURE = {"view", "list", "download"}
+# Un dépôt se crée, se supprime et se règle par Edouard : de `gh repo`, seules ces lectures passent.
+REPO_LECTURE = {"view", "list", "clone"}
+REFUS_DEPOT = (
+    "dépôt créé, supprimé ou réglé : à Edouard (gh repo hors view, list et clone, et l'écriture "
+    "d'un dépôt par l'API)"
+)
+# Le compte de gh se change par Edouard : de `gh auth`, seule cette lecture passe.
+AUTH_LECTURE = {"status"}
+REFUS_COMPTE = (
+    "changement de compte : à Edouard (gh auth hors status, et GH_TOKEN, GITHUB_TOKEN, "
+    "GH_CONFIG_DIR ou GH_HOST posés)"
+)
+# Les variables qui donnent à gh un autre compte (un jeton), un autre profil ou un autre hôte.
+NOMS_DU_COMPTE = (
+    r"(?<![a-z0-9_])(?:(?:gh|github)(?:_enterprise)?_token|gh_config_dir|gh_host)(?![a-z0-9_])"
+)
+COMPTE_NOMME = re.compile(NOMS_DU_COMPTE, re.IGNORECASE)
+# Posée : le nom, puis `=` (Bash, cmd, `env`), au besoin derrière ce qui ferme le nom et des blancs
+# (PowerShell : `$env:GH_TOKEN = …`, `${env:GH_TOKEN} = …`). Une recherche dans le texte : nommer
+# la variable sans la poser (`grep GH_TOKEN`) passe.
+COMPTE_POSE = re.compile(NOMS_DU_COMPTE + r"""["'}\])]*[ \t]*=""", re.IGNORECASE)
+# Les commandes qui posent une variable sans `=` : Bash, cmd, PowerShell et ses alias.
+POSEURS = {
+    "export", "declare", "typeset", "readonly", "local", "read", "mapfile", "readarray", "printf",
+    "set", "setx", "set-item", "si", "new-item", "ni", "set-content", "sc", "add-content", "ac",
+    "set-variable", "sv", "new-variable", "nv",
+}  # fmt: skip
 
 # Mots qui précèdent la vraie commande sans la changer.
 PREFIXES = {
@@ -203,6 +243,14 @@ REFUS_IDENTIFIANTS = (
 )
 
 
+def _pose_le_compte(texte: str) -> bool:
+    """Vrai si `texte` pose une des variables du compte de gh : `NOM=`, ou la méthode .NET
+    `SetEnvironmentVariable` avec ce nom."""
+    if COMPTE_POSE.search(texte):
+        return True
+    return "setenvironmentvariable" in texte.lower() and bool(COMPTE_NOMME.search(texte))
+
+
 def _affiche_identifiants(commande: str, args: list[str]) -> bool:
     """`git credential fill`, ou `get` d'un assistant (`git credential-manager get`,
     `git-credential-store get`) : ils impriment l'identifiant enregistré."""
@@ -244,6 +292,16 @@ GRAPHQL_FUSION = re.compile(r"mergepullrequest|enablepullrequestautomerge|mergeb
 GRAPHQL_ECRITURE = re.compile(
     r"mergepullrequest|enablepullrequestautomerge|updateref|createref|deleteref"
     r"|createcommitonbranch|branchprotectionrule|ruleset|mergebranch"
+)
+# L'écriture d'un dépôt lui-même : le créer (`user/repos`, `orgs/<o>/repos`, d'un gabarit, d'une
+# copie), le renommer, l'archiver, le rendre public ou le supprimer (`repos/<o>/<d>`), le céder.
+API_DEPOT = re.compile(
+    r"^(?:https?://[^/]+)?/?(?:api/v3/)?"
+    r"(?:user/repos|orgs/[^/]+/repos|repos/[^/]+/[^/]+(?:/(?:transfer|generate|forks))?)"
+    r"/?(?:\?.*)?$"
+)
+GRAPHQL_DEPOT = re.compile(
+    r"(?:create|clonetemplate|update|archive|unarchive|delete|transfer)repository(?![a-z])"
 )
 
 
@@ -758,6 +816,10 @@ def _gh_api(args: list[str], ctx: Contexte) -> str | None:
         return REFUS_APRES_CD
     if ecrit and "/releases" in point.lower():
         return REFUS_ETIQUETTE
+    if ecrit and API_DEPOT.search(point.lower()):
+        return REFUS_DEPOT
+    if "mutation" in texte and GRAPHQL_DEPOT.search(texte):
+        return REFUS_DEPOT
     if "mutation" in texte and GRAPHQL_ECRITURE.search(texte):
         return refus
     if ecrit and API_ECRITURE.search(point.lower()):
@@ -798,6 +860,10 @@ def _gh(args: list[str], ctx: Contexte) -> str | None:
         return (
             "jeton gh exposé (gh auth status --show-token), qui permettrait de contourner le garde"
         )
+    if mots[:1] == ["auth"] and len(mots) > 1 and mots[1] not in AUTH_LECTURE:
+        return REFUS_COMPTE
+    if mots[:1] == ["repo"] and len(mots) > 1 and mots[1] not in REPO_LECTURE:
+        return REFUS_DEPOT
     if mots == ["pr", "merge"]:
         reste = args[positions[1] + 1 :]
         return _gh_merge(reste, ctx, depot)
@@ -825,6 +891,8 @@ def _motif_segment(segment: list[str], ctx: Contexte, profondeur: int) -> str | 
                     ctx.dossier = INCONNU
     if any(CONFIG_PAR_ENVIRONNEMENT.search(jeton) for jeton in segment):
         return REFUS_CONFIG_ENVIRONNEMENT
+    if any(_pose_le_compte(jeton) for jeton in segment):
+        return REFUS_COMPTE
     segment = _sans_affectation(segment)
     i, enveloppe, dossiers, eclate = _enveloppes(segment)
     # Filet : derrière une enveloppe, un jeton qui ne peut pas nommer une commande (un nombre, un
@@ -950,6 +1018,8 @@ def _motif_lance(segment: list[str], ici: list[str], ctx: Contexte, profondeur: 
         return REFUS_GARDE_FOUS
     if commande.startswith("git-credential-") and _affiche_identifiants(commande, reste):
         return REFUS_IDENTIFIANTS
+    if commande in POSEURS and any(COMPTE_NOMME.search(a) for a in reste):
+        return REFUS_COMPTE
     if commande in CHANGE_DOSSIER:
         if commande == "pushd" and "-n" in reste:
             # `pushd -n` ne change que la pile : le dossier reste, une fusion qui suit est refusée.
@@ -1142,6 +1212,8 @@ def _motif_commande(commande: str, ctx: Contexte, profondeur: int = 0) -> str | 
     lecture l'a levé."""
     if CONFIG_PAR_ENVIRONNEMENT.search(commande):
         return REFUS_CONFIG_ENVIRONNEMENT
+    if _pose_le_compte(commande):
+        return REFUS_COMPTE
     lecture = ctx.outil if profondeur == 0 else None
     dossier, hors = ctx.dossier, ctx.hors_du_dossier
     leve = hors
@@ -1149,6 +1221,8 @@ def _motif_commande(commande: str, ctx: Contexte, profondeur: int = 0) -> str | 
         for texte, echappement, virgules, accolades in _variantes(commande, lecture):
             if CONFIG_PAR_ENVIRONNEMENT.search(texte):
                 return REFUS_CONFIG_ENVIRONNEMENT
+            if _pose_le_compte(texte):
+                return REFUS_COMPTE
             ctx.dossier, ctx.hors_du_dossier = dossier, hors
             motif = _motif_lecture(texte, echappement, virgules, accolades, ctx, profondeur)
             if motif:
@@ -1186,11 +1260,15 @@ def motif_de_refus(
     try:
         if CONFIG_PAR_ENVIRONNEMENT.search(commande):
             return REFUS_CONFIG_ENVIRONNEMENT
+        if _pose_le_compte(commande):
+            return REFUS_COMPTE
         ctx = Contexte(branche, branche_courante, checks_verts, outil, fusion)
         ctx.depot_par_environnement = bool(DEPOT_PAR_ENVIRONNEMENT.search(commande))
         for texte, echappement, virgules, accolades in _variantes(commande, outil):
             if CONFIG_PAR_ENVIRONNEMENT.search(texte):
                 return REFUS_CONFIG_ENVIRONNEMENT
+            if _pose_le_compte(texte):
+                return REFUS_COMPTE
             # Chaque lecture part du dossier de la session, drapeau baissé : le dossier suivi et
             # le changement de dossier ne passent pas d'une lecture à l'autre.
             ctx.dossier = None
@@ -1295,18 +1373,39 @@ def main(argv: list[str] | None = None) -> int:
         choices=MODES_FUSION,
         help="mode de fusion, qui l'emporte sur la lecture de .copier-answers.yml sur GitHub",
     )
+    p.add_argument(
+        OPTION_CODEX,
+        action="store_true",
+        help="l'appel vient du hook de Codex : toutes les lectures, et 0 ou 2 pour seuls codes",
+    )
     try:
         args = p.parse_args(argv)
     except SystemExit as sortie:
-        return 0 if sortie.code in (0, None) else EXIT_USAGE
+        code = 0 if sortie.code in (0, None) else EXIT_USAGE
+        # L'analyse n'a rien rendu : l'option se cherche dans les arguments tels qu'ils sont venus.
+        if OPTION_CODEX in (sys.argv[1:] if argv is None else argv):
+            return _refus_de_codex(code)
+        return code
+    code = _garder(args)
+    return _refus_de_codex(code) if args.codex and code not in (0, CODE_REFUS) else code
+
+
+def _garder(args) -> int:
     try:
         return _executer_garde(args)
     except Exception:  # noqa: BLE001 - fail-closed : pas de trace, un refus lisible
         _refuser("commande impossible à analyser")
-        return 2
+        return CODE_REFUS
     finally:
         global _echeance
         _echeance = None
+
+
+def _refus_de_codex(code: int) -> int:
+    """Sous `--codex`, un code qui n'est ni « rien refusé » ni un refus devient un refus : Codex
+    ne refuse que sur 2 avec un motif, et exécuterait la commande pour tout autre code."""
+    _refuser(f"le garde n'a rien vérifié (code {code}), ce qui refuse sous Codex")
+    return CODE_REFUS
 
 
 def _refuser(motif: str) -> None:
@@ -1367,7 +1466,7 @@ def _executer_garde(args) -> int:
         commande = commande_de(entree, stricte=outil in LECTURES)
     except CommandeIllisible:
         _refuser("champ de commande d'un type inattendu, impossible à analyser")
-        return 2
+        return CODE_REFUS
     if commande is None:  # un outil sans commande (lecture, recherche, MCP) : rien à lancer
         return 0
     branche = args.branche
@@ -1383,13 +1482,14 @@ def _executer_garde(args) -> int:
         branche,
         lambda chemin: branche_courante_git(chemin, cwd),
         lambda pr: checks_verts_gh(pr, cwd),
-        LECTURES.get(outil),
+        # Codex nomme `Bash` son outil de commande quel que soit le shell : toutes les lectures.
+        None if args.codex else LECTURES.get(outil),
         (lambda dossier: args.fusion) if args.fusion else (lambda dossier: fusion_du_depot(branche, cwd)),
     )
     if motif is None:
         return 0
     _refuser(motif)
-    return 2
+    return CODE_REFUS
 
 
 if __name__ == "__main__":

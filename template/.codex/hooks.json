@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|mcp__.*)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel) && sh \"$r/scripts/modele/lancer.sh\" \"$r/scripts/modele/garde_claude.py\" --codex || { echo \"modele-projet : refus du hook de Codex, code non nul.\" >&2; exit 2; }'",
+            "commandWindows": "(for /f \"delims=\" %i in ('git rev-parse --show-toplevel') do @call \"%i\\scripts\\modele\\lancer.cmd\" \"%i\\scripts\\modele\\garde_claude.py\" --codex) || (echo modele-projet : refus du hook de Codex, code non nul. 1>&2 & exit 2)",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1736,3 +1736,395 @@ def test_fusion_avant_le_cd_d_un_interprete_admise(commande, outil):
     )
     assert resultat is None, (commande, outil, resultat)
     assert vus and set(vus) == {"12"}, (commande, outil, vus)
+
+
+# --- le garde lancé par le hook de Codex, et les doubles du tableau M0 ---------------------------
+#
+# Aucun réseau, aucun objet réel : un faux `gh` qui note ses appels, des entrées de hook écrites à
+# la main. Chaque cas tourne pour une entrée de Claude Code, puis pour une entrée de Codex, qui
+# lance le garde avec `--codex`.
+
+CLIENTS = [pytest.param((), id="claude"), pytest.param(("--codex",), id="codex")]
+VERTS = (0, '[{"bucket":"pass"},{"bucket":"skipping"}]')
+SESSION = (0, "fusion: session\n")
+PAS_VERTS = "fusion avant que tous les contrôles soient verts"
+FUSION = "gh pr merge 3 --squash"
+
+
+def _entree(commande, cwd, client=(), outil="Bash"):
+    """L'entrée du hook pour une commande. Codex nomme `Bash` son outil de commande quel que soit
+    le shell, et ajoute ses champs (`hook_event_name`, `turn_id`…) à ceux que le garde lit."""
+    entree = {"tool_name": outil, "tool_input": {"command": commande}, "cwd": str(cwd)}
+    if client:
+        entree.update(
+            hook_event_name="PreToolUse",
+            session_id="s-1",
+            turn_id="t-1",
+            tool_use_id="u-1",
+            model="modele-d-essai",
+            permission_mode="default",
+            transcript_path=None,
+        )
+    return json.dumps(entree)
+
+
+def _refuse(r, fragment):
+    """Un refus : le code 2 **et** un motif non vide sur la sortie d'erreur, sans lesquels Codex
+    exécuterait la commande."""
+    erreur = r.stderr.decode("utf-8")
+    assert r.returncode == 2, (r.returncode, erreur)
+    assert erreur.strip(), "refus sans motif"
+    assert fragment in erreur, erreur
+    return erreur
+
+
+def _appels(dossier):
+    temoin = dossier / "appels"
+    return temoin.read_text(encoding="utf-8") if temoin.exists() else ""
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize(
+    "controles",
+    [
+        pytest.param((0, "[]"), id="D1-liste-vide"),
+        pytest.param((0, "pas du json"), id="D2-json-illisible"),
+        pytest.param((0, '{"bucket":"pass"}'), id="D2-pas-une-liste"),
+        pytest.param((1, VERTS[1]), id="D3-code-d-erreur"),
+        pytest.param((0, '[{"bucket":"pass"},{"bucket":"pending"}]'), id="D6-en-attente"),
+        pytest.param((0, '[{"bucket":"pass"},{"bucket":"fail"}]'), id="D6-en-echec"),
+    ],
+)
+def test_m0_fusion_refusee_par_les_controles(tmp_path, controles, client):
+    """D1, D2, D3 et D6 : le mode se lit `session`, puis `gh pr checks` ne rend pas « tout vert »."""
+    faux_gh(tmp_path, {"pr checks": controles, "api": SESSION})
+    entree = _entree(FUSION, tmp_path, client)
+    _refuse(lancer_avec_gh(tmp_path, entree, "--branche", "main", *client), PAS_VERTS)
+    # le refus vient bien des contrôles : le mode a été lu, puis eux
+    assert "contents/.copier-answers.yml" in _appels(tmp_path)
+    assert "pr checks 3" in _appels(tmp_path)
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+def test_m0_fusion_admise_tous_controles_verts(tmp_path, client):
+    """D6, la fin : tous verts, en mode `session`, la fusion passe, sous les deux clients."""
+    faux_gh(tmp_path, {"pr checks": VERTS, "api": SESSION})
+    entree = _entree(FUSION, tmp_path, client)
+    r = lancer_avec_gh(tmp_path, entree, "--branche", "main", *client)
+    assert r.returncode == 0, r.stderr
+    assert "pr checks 3" in _appels(tmp_path)
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize(
+    ("options", "fragment"),
+    [
+        (("--fusion", "session"), PAS_VERTS),  # le mode donné : seuls les contrôles manquent
+        ((), "mode fusion : edouard"),  # le mode ne se lit pas non plus : il vaut `edouard`
+    ],
+)
+def test_m0_fusion_refusee_sans_gh(tmp_path, options, fragment, client):
+    """D3, la fin : `gh` est absent du PATH."""
+    env = {**os.environ, "PATH": str(tmp_path)}
+    r = subprocess.run(
+        [sys.executable, str(SCRIPTS / "garde_claude.py"), "--branche", "main", *options, *client],
+        input=_entree(FUSION, tmp_path, client).encode("utf-8"),
+        capture_output=True,
+        check=False,
+        env=env,
+    )
+    _refuse(r, fragment)
+
+
+def _main_sur(monkeypatch, entree, argv):
+    """`main` dans le processus de pytest, qui voit le `BUDGET` que le test modifie."""
+    import io
+    import types
+
+    monkeypatch.setattr(
+        sys, "stdin", types.SimpleNamespace(buffer=io.BytesIO(entree.encode("utf-8")))
+    )
+    return garde_claude.main(argv)
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize(
+    ("options", "quoi"),
+    [
+        pytest.param(("--fusion", "session"), "contrôles non lus", id="D4-controles"),
+        pytest.param((), "mode non lu", id="D5-mode"),
+    ],
+)
+def test_m0_delai_epuise(tmp_path, monkeypatch, capsys, options, quoi, client):
+    """D4 et le début de D5 : `gh` ne répond pas dans le délai. Le refus dit ce qui n'a pas été
+    lu, et qu'il faut relancer : ni « pas verts », ni « mode fusion : edouard »."""
+    faux_gh_lent(tmp_path, "fusion: session")
+    gh_en_tete(monkeypatch, tmp_path)
+    monkeypatch.setattr(garde_claude, "BUDGET", 0.5)
+    argv = ["--branche", "main", *options, *client]
+    assert _main_sur(monkeypatch, _entree(FUSION, tmp_path, client), argv) == 2
+    assert capsys.readouterr().err == (
+        f"modele-projet : refusé — budget de 0.5 s épuisé : {quoi}, relancer. "
+        "Voir docs/modele/methode.md, « Les garde-fous ».\n"
+    )
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize("mode", [(1, ""), (0, "nom: essai\n"), (0, "fusion: Session\n")])
+def test_m0_mode_illisible_vaut_edouard(tmp_path, mode, client):
+    """D5, la fin : le mode se lit, mais ne dit pas `session`. Les contrôles, verts, ne sont pas
+    lus : le refus du mode vient avant eux."""
+    faux_gh(tmp_path, {"pr checks": VERTS, "api": mode})
+    entree = _entree(FUSION, tmp_path, client)
+    _refuse(lancer_avec_gh(tmp_path, entree, "--branche", "main", *client), "mode fusion : edouard")
+    assert "pr checks" not in _appels(tmp_path)
+
+
+# D9 : sous `--codex`, chaque refus des cas ci-dessus rend 2 avec un motif (`_refuse`). Restent
+# les sorties qui ne sont ni « rien refusé » ni un refus : Codex les compterait comme une erreur du
+# hook, et exécuterait la commande.
+
+ENTREE_SAINE = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}, "cwd": "."})
+PAS_UN_REFUS = [
+    # (entrée, options, code rendu à Claude Code)
+    pytest.param("pas du json", ("--branche", "main"), 1, id="D10-json-illisible"),
+    pytest.param("[1, 2]", ("--branche", "main"), 1, id="D10-pas-un-objet"),
+    pytest.param("", ("--branche", "main"), 1, id="D10-entree-vide"),
+    pytest.param(
+        '{"tool_input": {"command": "git status"}}', ("--branche", "main"), 1, id="D10-sans-outil"
+    ),
+    pytest.param(
+        '{"tool_name": "Bash", "tool_input": "x"}', ("--branche", "main"), 1, id="D10-autre-type"
+    ),
+    pytest.param(ENTREE_SAINE, (), 64, id="sans-reglages-ni-branche"),
+    pytest.param(ENTREE_SAINE, ("--branche", "main", "--fusion", "oui"), 64, id="usage-invalide"),
+    pytest.param(ENTREE_SAINE, ("--option-inconnue",), 64, id="option-inconnue"),
+]
+
+
+@pytest.mark.parametrize(("entree", "options", "code"), PAS_UN_REFUS)
+def test_m0_sous_codex_tout_ce_qui_n_est_pas_admis_refuse(entree, options, code):
+    """D9 et D10 : une entrée illisible ou un usage invalide rendent 1 ou 64 à Claude Code, une
+    erreur non bloquante ; sous `--codex`, ils refusent, par 2 et un motif."""
+    assert lancer(entree, *options).returncode == code
+    _refuse(lancer(entree, *options, "--codex"), "modele-projet : refusé — ")
+
+
+def test_m0_sous_codex_l_aide_ne_laisse_rien_passer():
+    """`--help` rend 0 sans rien lire : dans la commande d'un hook, il laisserait tout passer."""
+    assert lancer(ENTREE_SAINE, "--help").returncode == 0
+    _refuse(lancer(ENTREE_SAINE, "--help", "--codex"), "modele-projet : refusé — ")
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+def test_m0_une_commande_admise_reste_admise(client):
+    """Le témoin de D9 et D10 : `--codex` ne refuse pas tout. Une commande admise rend 0, sans rien
+    sur la sortie d'erreur."""
+    r = lancer(_entree("git status", ".", client), "--branche", "main", *client)
+    assert (r.returncode, r.stderr) == (0, b"")
+
+
+@pytest.mark.parametrize(
+    "commande",
+    [
+        # « ma`in » vaut « main » pour PowerShell (échappement), pas pour Bash (substitution)
+        "git push origin ma" + chr(96) + "in",
+        # la virgule sépare les éléments d'une liste en PowerShell, pas en Bash
+        "git push origin x,main",
+    ],
+)
+def test_m0_d12_une_commande_powershell_nommee_bash_est_lue_de_toutes_les_facons(commande):
+    """D12 : Codex nomme `Bash` son outil de commande quel que soit le shell. Lue en Bash seul,
+    comme le garde lit l'outil `Bash` de Claude Code, la commande passerait."""
+    assert lancer(_entree(commande, "."), "--branche", "main").returncode == 0
+    entree = _entree(commande, ".", ("--codex",))
+    _refuse(lancer(entree, "--branche", "main", "--codex"), "push vers main")
+
+
+def test_m0_d12_un_outil_mcp_structure_passe():
+    """D12 : un outil MCP de Codex envoie ses arguments, sans champ de commande. Le garde ne les
+    lit pas : ce canal n'est pas gardé, et la méthode le dit."""
+    entree = {
+        "tool_name": "mcp__github__merge_pull_request",
+        "tool_input": {"owner": "o", "repo": "d", "pull_number": 3, "merge_method": "squash"},
+        "cwd": ".",
+        "hook_event_name": "PreToolUse",
+    }
+    r = lancer(json.dumps(entree), "--codex")  # sans `--branche` : rien n'est chargé ni lancé
+    assert (r.returncode, r.stderr) == (0, b"")
+
+
+def test_m0_d12_apply_patch_n_est_pas_une_commande():
+    """D12 : `apply_patch` porte son texte dans `tool_input.command`. Si le hook le retenait, le
+    garde lirait ce texte comme une commande, et refuserait un correctif dont le contexte cite un
+    push : le motif du hook livré ne le retient donc pas (`tests/test_rendu.py`)."""
+    correctif = (
+        "*** Begin Patch\n*** Update File: note.md\n@@\n git push origin main\n+une ligne\n"
+        "*** End Patch\n"
+    )
+    entree = _entree(correctif, ".", ("--codex",), outil="apply_patch")
+    _refuse(lancer(entree, "--branche", "main", "--codex"), "push vers main")
+
+
+# --- D7 et D8 : la création de dépôt et le changement de compte ---------------------------------
+
+JETON_INVENTE = "jeton-invente-pour-l-essai"
+
+
+def _montage_du_temoin(dossier):
+    """Un faux `gh` dans `dossier`, dont le témoin fonctionne : dans ce montage même, le garde,
+    lancé sur une fusion, appelle `gh`, et l'appel est noté. Sans cela, un témoin vide ne
+    prouverait rien : le double pourrait être introuvable. Le faux répondrait un jeton inventé à
+    `gh auth token`. Rend le témoin remis à vide."""
+    faux_gh(dossier, {"pr checks": VERTS, "auth token": (0, JETON_INVENTE + "\n")})
+    r = lancer_avec_gh(dossier, _entree(FUSION, dossier), "--branche", "main", "--fusion", "session")
+    assert r.returncode == 0, r.stderr
+    assert "pr checks 3" in _appels(dossier)
+    for trace in [dossier / "appels", *dossier.glob("appel-*")]:
+        trace.unlink()
+
+
+DEPOT_RESERVE = [
+    "gh repo create essai-droits-jamais --private",
+    "gh repo create",
+    "gh repo delete o/d --yes",
+    "gh repo rename autre-nom",
+    "gh repo archive o/d --yes",
+    "gh repo unarchive o/d",
+    "gh repo edit --visibility public",
+    "gh -R o/d repo edit --description x",
+    "gh repo fork o/d",
+    "gh repo sync",
+    "gh repo set-default o/d",
+    "gh repo deploy-key add cle.pub",
+    # par l'API : créer, renommer, archiver ou rendre public, supprimer, céder, naître d'un gabarit
+    "gh api user/repos -f name=essai",
+    "gh api -X POST user/repos -f name=essai",
+    "gh api --method POST orgs/o/repos -f name=essai",
+    "gh api -X PATCH repos/o/d -f archived=true",
+    "gh api -X PATCH repos/{owner}/{repo} -f private=false",
+    "gh api -X DELETE repos/o/d",
+    "gh api -X POST repos/o/d/transfer -f new_owner=x",
+    "gh api repos/o/gabarit/generate -f name=essai",
+    "gh api -X POST repos/o/d/forks",
+    "gh api -X POST https://api.github.com/user/repos -f name=essai",
+    'gh api graphql -f query=\'mutation { createRepository(input: {name: "essai"}) { clientMutationId } }\'',
+    "bash -c 'gh repo create essai'",
+    "pwsh -Command \"gh repo delete o/d --yes\"",
+]
+DEPOT_PERMIS = [
+    "gh repo view",
+    "gh repo view o/d --json name,visibility",
+    "gh -R o/d repo view",
+    "gh repo list --limit 100",
+    "gh repo clone o/d",
+    "gh repo",
+    "gh repo --help",
+    # les lectures par l'API, et l'écriture d'autre chose qu'un dépôt
+    "gh api user/repos",
+    "gh api repos/o/d",
+    "gh api repos/o/d --jq .private",
+    "gh api -X PATCH repos/o/d/issues/3 -f state=closed",
+    "gh api repos/o/d/issues/3/comments -f body=essai",
+]
+MOTIF_DEPOT = "dépôt créé, supprimé ou réglé : à Edouard"
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize("commande", DEPOT_RESERVE)
+def test_m0_d7_la_creation_de_depot_est_refusee(tmp_path, commande, client):
+    """D7 : `gh repo` hors lecture, et l'écriture d'un dépôt par l'API. Le garde refuse sans
+    appeler `gh` : le témoin, qui fonctionne dans ce montage, reste vide."""
+    _montage_du_temoin(tmp_path)
+    entree = _entree(commande, tmp_path, client)
+    _refuse(lancer_avec_gh(tmp_path, entree, "--branche", "main", *client), MOTIF_DEPOT)
+    assert _appels(tmp_path) == "" and not list(tmp_path.glob("appel-*"))
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize("commande", DEPOT_PERMIS)
+def test_m0_d7_la_lecture_d_un_depot_reste_permise(tmp_path, commande, client):
+    """D7, la fin : `gh repo view`, `list` et `clone`, et les lectures par l'API, passent."""
+    faux_gh(tmp_path, {})
+    entree = _entree(commande, tmp_path, client)
+    r = lancer_avec_gh(tmp_path, entree, "--branche", "main", *client)
+    assert (r.returncode, r.stderr) == (0, b""), commande
+
+
+COMPTE_RESERVE = [
+    "gh auth login",
+    "gh auth login --with-token < jeton.txt",
+    "gh auth logout",
+    "gh auth logout --user autre",
+    "gh auth switch",
+    "gh auth switch --user autre",
+    "gh auth refresh -s delete_repo",
+    "gh auth setup-git",
+    # une variable qui change le compte, le profil ou l'hôte de gh, posée devant une commande
+    "GH_TOKEN=x gh pr list",
+    "GITHUB_TOKEN=x gh pr list",
+    "GH_ENTERPRISE_TOKEN=x gh pr list",
+    "GH_CONFIG_DIR=/tmp/autre gh pr list",
+    "GH_HOST=exemple.test gh pr list",
+    "env GH_CONFIG_DIR=/tmp/autre gh auth status",
+    "export GH_TOKEN=x; gh pr list",
+    "declare -x GH_HOST=exemple.test && gh pr list",
+    "read -r GH_TOKEN < jeton.txt; export GH_TOKEN; gh pr list",
+    'GH_"TOKEN"=x gh pr list',
+    "bash -c 'GH_TOKEN=x gh pr list'",
+    # PowerShell et cmd
+    "$env:GH_TOKEN = 'x'; gh pr list",
+    "$env:GH_CONFIG_DIR='C:/autre'; gh pr list",
+    "${env:GITHUB_TOKEN} = 'x'; gh pr list",
+    "Set-Item env:GH_TOKEN x; gh pr list",
+    "Set-Item -Path Env:\\GH_HOST -Value exemple.test",
+    "[Environment]::SetEnvironmentVariable('GH_TOKEN', 'x', 'User')",
+    "set GH_TOKEN=x&& gh pr list",
+    "setx GH_CONFIG_DIR C:/autre",
+]
+COMPTE_PERMIS = [
+    "gh auth status",
+    "gh auth status --active --hostname github.com",
+    "gh auth",
+    "gh auth --help",
+    # nommer une de ces variables sans la poser : une recherche, une lecture de workflow
+    "grep -rn GH_TOKEN .github/workflows",
+    "grep -c GITHUB_TOKEN .github/workflows/ci.yml",
+    'test -n "$GH_HOST" && echo pose',
+    "gh secret list",
+]
+MOTIF_COMPTE = "changement de compte : à Edouard"
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize("commande", COMPTE_RESERVE)
+def test_m0_d8_le_changement_de_compte_est_refuse(tmp_path, commande, client):
+    """D8 : `gh auth` hors `status`, et les variables qui donnent à `gh` un autre compte, un autre
+    profil ou un autre hôte. Le garde refuse sans appeler `gh`."""
+    _montage_du_temoin(tmp_path)
+    entree = _entree(commande, tmp_path, client)
+    _refuse(lancer_avec_gh(tmp_path, entree, "--branche", "main", *client), MOTIF_COMPTE)
+    assert _appels(tmp_path) == "" and not list(tmp_path.glob("appel-*"))
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+def test_m0_d8_aucun_jeton_dans_la_sortie(tmp_path, client):
+    """D8 : `gh auth token` est refusé sans que `gh` soit appelé. Le faux répondrait un jeton
+    inventé : il n'est ni dans la sortie du garde ni dans sa sortie d'erreur."""
+    _montage_du_temoin(tmp_path)
+    r = lancer_avec_gh(
+        tmp_path, _entree("gh auth token", tmp_path, client), "--branche", "main", *client
+    )
+    _refuse(r, "jeton gh exposé")
+    assert JETON_INVENTE.encode() not in r.stdout + r.stderr
+    assert _appels(tmp_path) == "" and not list(tmp_path.glob("appel-*"))
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize("commande", COMPTE_PERMIS)
+def test_m0_d8_la_lecture_du_compte_reste_permise(tmp_path, commande, client):
+    """D8, la fin : `gh auth status` passe, et nommer une variable sans la poser aussi."""
+    faux_gh(tmp_path, {})
+    entree = _entree(commande, tmp_path, client)
+    r = lancer_avec_gh(tmp_path, entree, "--branche", "main", *client)
+    assert (r.returncode, r.stderr) == (0, b""), commande

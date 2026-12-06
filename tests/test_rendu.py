@@ -2,11 +2,26 @@
 
 import json
 import re
+import sys
 
 import garde_claude
 import pytest
 import yaml
-from conftest import RACINE, REPONSES_DONNEES_SERVEUR, REPONSES_SERVEUR, fichiers_texte
+from conftest import (
+    MOTIF_DU_TEMOIN,
+    RACINE,
+    REFUS_DU_HOOK_CODEX,
+    REPONSES_DONNEES_SERVEUR,
+    REPONSES_SERVEUR,
+    TEMOIN_DU_GARDE,
+    env_du_temoin,
+    fichiers_texte,
+    git,
+    hook_codex,
+    lancer_hook_codex,
+    retenu_par_codex,
+    temoin_vide,
+)
 
 
 def test_reponses_enregistrees(rendre):
@@ -143,3 +158,121 @@ def test_entrees_des_agents(rendre, reponses):
         "@docs/modele/essentiel.md", "@AGENTS.md"
     ]
     assert "(AGENTS.md" in (rendu / "README.md").read_text(encoding="utf-8")
+
+
+# --- le hook de Codex (`.codex/hooks.json`) ------------------------------------------------------
+
+# Les deux commandes du hook d'un projet rendu. Codex les lance depuis le dossier de la session,
+# sans variable qui nomme le projet : chacune cherche la racine par git. Sous Windows, elle part
+# par `cmd.exe /C`, qui ne trouve pas `sh` : `commandWindows` passe par `lancer.cmd`. Chacune finit
+# par un refus (2, et un motif) pour tout code non nul : Codex exécuterait la commande sinon.
+COMMANDE_CODEX = (
+    "sh -c 'r=$(git rev-parse --show-toplevel) && "
+    'sh "$r/scripts/modele/lancer.sh" "$r/scripts/modele/garde_claude.py" --codex || '
+    '{ echo "' + REFUS_DU_HOOK_CODEX + '" >&2; exit 2; }' + "'"
+)
+COMMANDE_CODEX_WINDOWS = (
+    "(for /f \"delims=\" %i in ('git rev-parse --show-toplevel') do "
+    '@call "%i\\scripts\\modele\\lancer.cmd" "%i\\scripts\\modele\\garde_claude.py" --codex) || '
+    "(echo " + REFUS_DU_HOOK_CODEX + " 1>&2 & exit 2)"
+)
+TROIS_CIBLES = [
+    pytest.param({}, id="aucune"),
+    pytest.param(REPONSES_SERVEUR, id="serveur"),
+    pytest.param(REPONSES_DONNEES_SERVEUR, id="donnees"),
+]
+
+
+@pytest.mark.parametrize("reponses", TROIS_CIBLES)
+def test_hook_codex_rendu(rendre, reponses):
+    """Le garde est branché dans Codex, à la forme que lit Codex 0.172.0, dans les trois cibles."""
+    racine = rendre(**reponses)
+    matcher, crochet = hook_codex(racine)
+    assert crochet == {
+        "type": "command",
+        "command": COMMANDE_CODEX,
+        "commandWindows": COMMANDE_CODEX_WINDOWS,
+        "timeout": 30,
+    }
+    assert matcher == "^(Bash|mcp__.*)$"
+    assert b"\r" not in (racine / ".codex/hooks.json").read_bytes()
+    for lanceur in ("lancer.sh", "lancer.cmd", "garde_claude.py"):
+        assert (racine / "scripts/modele" / lanceur).is_file(), lanceur
+
+
+@pytest.mark.parametrize(
+    ("outil", "retenu"),
+    [
+        ("Bash", True),
+        ("mcp__github__merge_pull_request", True),
+        ("mcp__autre__shell", True),
+        # `apply_patch` porte son texte dans `tool_input.command` : le garde le lirait comme une
+        # commande. Codex le fait correspondre aussi à `Edit` et à `Write`.
+        ("apply_patch", False),
+        ("Edit", False),
+        ("Write", False),
+        # le motif est ancré : Codex cherche une expression dans le nom, il ne la compare pas
+        ("BashOutput", False),
+        ("x_mcp__y", False),
+    ],
+)
+def test_hook_codex_motif(rendre, outil, retenu):
+    matcher, _ = hook_codex(RACINE / "template")
+    assert retenu_par_codex(matcher, outil) is retenu
+
+
+@pytest.fixture
+def projet_codex(rendre, env_isole, tmp_path):
+    """Un projet rendu, dépôt git, un sous-dossier, et un faux `gh` dont le témoin fonctionne."""
+    racine = rendre()
+    env, faux = env_du_temoin(tmp_path, env_isole())
+    git(racine, env, "init", "-q", "-b", "main")
+    return racine, racine / "docs/modele", env, faux
+
+
+def test_m0_d11_la_commande_du_hook_de_codex_trouve_le_garde(projet_codex):
+    """D11 : lancée comme Codex la lance, depuis un sous-dossier, la commande du hook d'un projet
+    rendu trouve le garde, qui refuse la commande témoin sans appeler `gh`, et admet le reste."""
+    racine, sous_dossier, env, faux = projet_codex
+    _, crochet = hook_codex(racine)
+    for cwd in (sous_dossier, racine):
+        code, erreur = lancer_hook_codex(crochet, TEMOIN_DU_GARDE, cwd, env)
+        assert code == 2, (cwd, erreur)
+        assert erreur.startswith("modele-projet : refusé — " + MOTIF_DU_TEMOIN), (cwd, erreur)
+        assert temoin_vide(faux), cwd
+        assert lancer_hook_codex(crochet, "git status", cwd, env) == (0, ""), cwd
+
+
+def test_hook_codex_refuse_hors_d_un_depot(projet_codex, tmp_path):
+    """Hors de tout dépôt git, la commande ne trouve pas le garde : elle refuse, au lieu de rendre
+    un code que Codex compterait comme une erreur du hook."""
+    racine, _, env, faux = projet_codex
+    _, crochet = hook_codex(racine)
+    ailleurs = tmp_path / "ailleurs"
+    ailleurs.mkdir()
+    env = {**env, "GIT_CEILING_DIRECTORIES": str(tmp_path)}
+    code, erreur = lancer_hook_codex(crochet, "git status", ailleurs, env)
+    assert code == 2, erreur
+    assert REFUS_DU_HOOK_CODEX in erreur
+    assert temoin_vide(faux)
+
+
+def test_hook_codex_refuse_sans_le_lanceur(projet_codex):
+    """Le lanceur ou le garde absents du projet (une branche d'avant le hook, un fichier effacé) :
+    tant que le shell lance la commande, elle refuse. Ce test ne dit rien du cas où Codex ne
+    parvient pas à lancer le shell, ni d'un hook non approuvé : là, la commande s'exécute."""
+    racine, sous_dossier, env, faux = projet_codex
+    _, crochet = hook_codex(racine)
+    lanceur = "lancer.cmd" if sys.platform == "win32" else "lancer.sh"
+    for absent in (lanceur, "garde_claude.py"):
+        fichier = racine / "scripts/modele" / absent
+        contenu = fichier.read_bytes()
+        fichier.unlink()
+        try:
+            code, erreur = lancer_hook_codex(crochet, "git status", sous_dossier, env)
+        finally:
+            fichier.write_bytes(contenu)
+        assert code == 2, (absent, erreur)
+        assert REFUS_DU_HOOK_CODEX in erreur, (absent, erreur)
+    assert lancer_hook_codex(crochet, "git status", sous_dossier, env) == (0, "")
+    assert temoin_vide(faux)

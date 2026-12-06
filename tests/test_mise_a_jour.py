@@ -14,6 +14,7 @@ from conftest import (
     CLE_HORS_LIGNE_DE_TEST,
     CLE_SERVEUR_DE_TEST,
     RACINE,
+    REPONSES_DONNEES_SERVEUR,
     REPONSES_PAR_DEFAUT,
     REPONSES_SERVEUR,
     SH,
@@ -827,3 +828,53 @@ def test_migration_adaptateur_personnalise(tmp_path):
     with pytest.raises(ValueError, match="réconcilier"):
         migration.migrer(tmp_path)
     assert all((tmp_path / nom).read_bytes() == contenu for nom, contenu in fichiers.items())
+
+
+# --- le hook de Codex arrive par la mise à jour --------------------------------------------------
+
+HOOK_DU_PROJET = '{"hooks": {}}' + chr(10)
+REGLAGE_DU_PROJET = 'model = "modele-d-essai"' + chr(10)
+
+
+@pytest.mark.parametrize(
+    "reponses",
+    [REPONSES_PAR_DEFAUT, REPONSES_SERVEUR, REPONSES_DONNEES_SERVEUR],
+    ids=["aucune", "serveur", "donnees"],
+)
+@pytest.mark.parametrize("deja", [False, True], ids=["sans-hook", "avec-son-hook"])
+def test_mise_a_jour_apporte_le_hook_de_codex(tmp_path, env_isole, reponses, deja):
+    """Un projet né avant le hook de Codex a ses réglages sous `.codex/`, et parfois son propre
+    `hooks.json`. À la mise à jour, `.codex/hooks.json` est celui du modèle : le fichier géré
+    l'emporte. Les autres fichiers de `.codex/` restent au projet."""
+    env = env_isole()
+    modele = tmp_path / "modele"
+    shutil.copytree(RACINE, modele, ignore=IGNORES)
+    hook = modele / "template/.codex/hooks.json"
+    livre = hook.read_bytes()
+    hook.unlink()
+    hook.parent.rmdir()
+    git(modele, env, "init", "-q", "-b", "main")
+    git(modele, env, "config", "core.autocrlf", "false")
+    git(modele, env, "add", "-A")
+    git(modele, env, "commit", "-q", "-m", "v0.0.1")
+    git(modele, env, "tag", "v0.0.1")
+    projet = _projet_v1(tmp_path, env, modele, reponses)
+    assert not (projet / ".codex").exists()
+    (projet / ".codex").mkdir()
+    (projet / ".codex/config.toml").write_text(REGLAGE_DU_PROJET, encoding="utf-8", newline="")
+    if deja:
+        (projet / ".codex/hooks.json").write_text(HOOK_DU_PROJET, encoding="utf-8", newline="")
+    git(projet, env, "add", "--", ".codex")
+    git(projet, env, "commit", "-q", "-m", "codex du projet")
+
+    hook.parent.mkdir()
+    hook.write_bytes(livre)
+    git(modele, env, "add", "-A")
+    git(modele, env, "commit", "-q", "-m", "v0.0.2")
+    git(modele, env, "tag", "v0.0.2")
+    copier.run_update(str(projet), defaults=True, overwrite=True, vcs_ref="v0.0.2", quiet=True)
+
+    assert (projet / ".codex/hooks.json").read_bytes() == livre
+    assert (projet / ".codex/config.toml").read_bytes() == REGLAGE_DU_PROJET.encode("utf-8")
+    assert sorted(p.name for p in (projet / ".codex").iterdir()) == ["config.toml", "hooks.json"]
+    assert not list(projet.rglob("*.rej"))
