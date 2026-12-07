@@ -9,6 +9,14 @@ et `clone`, et l'écriture d'un dépôt par l'API), et le changement de compte (
 quand une commande les pose). La vraie serrure est la protection de branche de GitHub ; ce garde
 évite seulement à l'agent de s'y heurter, et de la chercher. Il ne retire aucun droit sur GitHub.
 
+Une variable du compte est posée là où le garde lit une commande : devant elle (`GH_TOKEN=x gh …`),
+derrière `env`, par `export`, `set`, `setx`, `printf -v`, `$env:GH_TOKEN = …`, `Set-Item
+env:GH_TOKEN` et leurs pareils. Le même texte dans une donnée (une recherche, un affichage, un
+message de commit) passe. Une requête GraphQL que le garde ne lit pas (`--input`, un champ `query`
+venu d'un fichier ou d'une variable du shell) est refusée dans les deux modes : elle peut fusionner
+ou créer un dépôt, et rien ne le dit. Une requête lue en entier, ses variables déclarées (`$nom:`),
+est jugée sur ce qu'elle fait.
+
 Le mode de fusion se lit sur GitHub (`.copier-answers.yml` de la branche principale), jamais dans la
 copie locale ni dans `origin/<branche>`, qu'une session peut réécrire. Tout ce qui est illisible
 refuse la fusion. Faute de temps, quand le budget de tous les sous-processus (BUDGET, sous le
@@ -48,7 +56,8 @@ Retour : 0 rien refusé, 2 commande refusée (Claude Code affiche l'erreur à l'
 outil de commande quel que soit le shell : la commande est alors lue de toutes les façons. Et il
 ne refuse que sur le code 2 avec un motif sur la sortie d'erreur ; pour tout autre code, il compte
 une erreur du hook et exécute la commande. Sous `--codex`, le garde ne rend donc que 0 ou 2 : une
-entrée illisible, une erreur d'usage, l'aide même, refusent.
+entrée illisible, une erreur d'usage, l'aide même, refusent. L'outil de commande (`Bash`,
+`PowerShell`, `Monitor`) sans champ de commande y refuse aussi : rien ne dit ce qu'il lancerait.
 
 Principe : dans le doute, refuser. Une commande qu'on ne sait pas lire à fond est analysée
 quand même, par un découpage plus grossier, jamais ignorée.
@@ -162,15 +171,26 @@ NOMS_DU_COMPTE = (
     r"(?<![a-z0-9_])(?:(?:gh|github)(?:_enterprise)?_token|gh_config_dir|gh_host)(?![a-z0-9_])"
 )
 COMPTE_NOMME = re.compile(NOMS_DU_COMPTE, re.IGNORECASE)
-# Posée : le nom, puis `=` (Bash, cmd, `env`), au besoin derrière ce qui ferme le nom et des blancs
-# (PowerShell : `$env:GH_TOKEN = …`, `${env:GH_TOKEN} = …`). Une recherche dans le texte : nommer
-# la variable sans la poser (`grep GH_TOKEN`) passe.
-COMPTE_POSE = re.compile(NOMS_DU_COMPTE + r"""["'}\])]*[ \t]*=""", re.IGNORECASE)
-# Les commandes qui posent une variable sans `=` : Bash, cmd, PowerShell et ses alias.
+# Une variable du compte se pose là où le garde lit une commande, jamais dans une donnée : le même
+# texte cherché (`grep 'GH_HOST='`), affiché (`echo GH_HOST=x`) ou écrit dans un message passe.
+# En tête d'un jeton, le nom puis `=` : l'affectation de Bash devant une commande, derrière `env`
+# ou seule, et l'argument de `set` (cmd).
+COMPTE_AFFECTE = re.compile(NOMS_DU_COMPTE + "=", re.IGNORECASE)
+# Sur le lecteur `env:` de PowerShell : `$env:GH_TOKEN`, `${env:GH_TOKEN}`, `Env:\GH_TOKEN`.
+COMPTE_PAR_LECTEUR = re.compile(r"env:[\\/]?" + NOMS_DU_COMPTE, re.IGNORECASE)
+# Le lecteur seul, quand le nom vient à part : `New-Item -Path Env: -Name GH_TOKEN`.
+LECTEUR_ENV = re.compile(r"env:[\\/]?", re.IGNORECASE)
+# Par la méthode .NET, cherchée dans le texte : `[Environment]::SetEnvironmentVariable('GH_TOKEN', …)`.
+COMPTE_PAR_DOTNET = re.compile(
+    r"setenvironmentvariable\s*\(\s*[\"']" + NOMS_DU_COMPTE, re.IGNORECASE
+)
+# Les commandes dont tout argument nomme une variable d'environnement qu'elles posent (Bash, cmd).
 POSEURS = {
-    "export", "declare", "typeset", "readonly", "local", "read", "mapfile", "readarray", "printf",
-    "set", "setx", "set-item", "si", "new-item", "ni", "set-content", "sc", "add-content", "ac",
-    "set-variable", "sv", "new-variable", "nv",
+    "export", "declare", "typeset", "readonly", "local", "read", "mapfile", "readarray", "setx",
+}  # fmt: skip
+# Celles qui écrivent un fichier comme une variable : elles ne posent que sur le lecteur `env:`.
+POSEURS_PAR_LECTEUR = {
+    "set-item", "si", "new-item", "ni", "set-content", "sc", "add-content", "ac",
 }  # fmt: skip
 
 # Mots qui précèdent la vraie commande sans la changer.
@@ -243,12 +263,43 @@ REFUS_IDENTIFIANTS = (
 )
 
 
-def _pose_le_compte(texte: str) -> bool:
-    """Vrai si `texte` pose une des variables du compte de gh : `NOM=`, ou la méthode .NET
-    `SetEnvironmentVariable` avec ce nom."""
-    if COMPTE_POSE.search(texte):
-        return True
-    return "setenvironmentvariable" in texte.lower() and bool(COMPTE_NOMME.search(texte))
+def _affecte_le_compte(segment: list[str]) -> bool:
+    """Vrai si le segment est une affectation de PowerShell dont le membre de gauche nomme une
+    variable du compte sur le lecteur `env:` : `$env:GH_TOKEN = …`, `${env:GH_TOKEN}=…`,
+    `[string]$env:GH_HOST += …`. Une variable de PowerShell du même nom (`$GH_TOKEN = …`) n'est pas
+    celle de l'environnement."""
+    i = 0
+    while i < len(segment) and GAUCHE_PS.fullmatch(segment[i]):
+        i += 1
+    m = AFFECTATION_PS.fullmatch(segment[i]) if i < len(segment) else None
+    if m is None:
+        return False
+    gauche = [*segment[:i], segment[i][: m.start(1)]]
+    return any(COMPTE_PAR_LECTEUR.search(jeton) for jeton in gauche)
+
+
+def _pose_le_compte(commande: str, args: list[str]) -> bool:
+    """Vrai si `commande` pose une variable du compte par l'argument qui la désigne : tout
+    argument de `export` et de ses pareils ; le nom que suit `=` pour `set` (cmd) ; le nom donné à
+    `-v` pour `printf`, qui sinon affiche ; le lecteur `env:` pour `Set-Item`, `New-Item`,
+    `Set-Content` et `Add-Content`, qui sinon écrivent un fichier."""
+    if commande in POSEURS:
+        return any(COMPTE_NOMME.search(a) for a in args)
+    if commande == "set":
+        return any(COMPTE_AFFECTE.match(a) for a in args)
+    if commande == "printf":
+        option = args[0] if args else ""
+        if not option.startswith("-v"):
+            return False
+        return bool(COMPTE_NOMME.search(option[2:] or _valeur_suivante(args, 0)))
+    if commande in POSEURS_PAR_LECTEUR:
+        if any(COMPTE_PAR_LECTEUR.search(a) for a in args):
+            return True
+        # `New-Item -Path Env: -Name GH_TOKEN` : le lecteur d'un côté, le nom de l'autre
+        return any(LECTEUR_ENV.fullmatch(a) for a in args) and any(
+            COMPTE_NOMME.fullmatch(a) for a in args
+        )
+    return False
 
 
 def _affiche_identifiants(commande: str, args: list[str]) -> bool:
@@ -301,8 +352,26 @@ API_DEPOT = re.compile(
     r"/?(?:\?.*)?$"
 )
 GRAPHQL_DEPOT = re.compile(
-    r"(?:create|clonetemplate|update|archive|unarchive|delete|transfer)repository(?![a-z])"
+    r"(?<![a-z])(?:create|clonetemplate|update|archive|unarchive|delete|transfer)repository(?![a-z])"
 )
+# Une requête GraphQL que le garde ne lit pas : rien ne dit si elle fusionne, crée un dépôt ou lit.
+REFUS_GRAPHQL_ILLISIBLE = (
+    "requête GraphQL que le garde ne lit pas (--input, @fichier, variable du shell), qui peut "
+    "fusionner ou créer un dépôt : l'écrire en clair (-f query=…), ses valeurs par -F nom=valeur"
+)
+# Les options de `gh api` qui portent un champ `nom=valeur`, seules ou collées à lui.
+GH_API_CHAMP = re.compile(r"(?:-f|-F|--field=|--raw-field=)(.+)", re.DOTALL)
+# Dans une requête, ce que le shell remplacerait : `$(…)`, `${…}`, une apostrophe inversée, `%NOM%`
+# de cmd, et tout `$` qui n'ouvre pas un nom. Un `$nom` est une variable GraphQL quand la requête
+# la déclare (`$nom:`) ; sinon, c'est une variable du shell.
+# Une variable de PowerShell à portée (`$env:NOM`, `$script:nom`) n'est jamais une déclaration.
+SUBSTITUTION_DU_SHELL = re.compile(
+    r"\$(?![A-Za-z_])|\$(?:env|global|script|local|private|using):|`|%[A-Za-z_][A-Za-z0-9_]*%",
+    re.IGNORECASE,
+)
+VARIABLE_DE_REQUETE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
+# Le point d'accès GraphQL : `graphql`, `/graphql`, `https://hôte/api/graphql`, suivi ou non de `?…`.
+POINT_GRAPHQL = re.compile(r"(?:^|/)graphql(?:\?.*)?$", re.IGNORECASE)
 
 
 def chemin_natif(chemin: str) -> str:
@@ -765,12 +834,32 @@ def _gh_merge(args: list[str], ctx: Contexte, depot: bool = False) -> str | None
     return None
 
 
-def _graphql_opaque(args: list[str], texte: str) -> bool:
-    return (
-        "$" in texte
-        or any(a.startswith("@") or "=@" in a for a in args)
-        or any(a == "--input" or a.startswith("--input=") for a in args)
+def _requete_lisible(requete: str) -> bool:
+    """Vrai si le texte d'un champ `query` est toute la requête : ni fichier (`@…`), ni rien que
+    le shell remplacerait. Chaque `$nom` doit être une variable que la requête déclare."""
+    if requete.startswith("@") or SUBSTITUTION_DU_SHELL.search(requete):
+        return False
+    return all(
+        re.search(r"\$" + nom + r"\s*:", requete) for nom in VARIABLE_DE_REQUETE.findall(requete)
     )
+
+
+def _graphql_illisible(args: list[str]) -> bool:
+    """Vrai si le garde ne lit pas la requête d'un appel GraphQL : le corps vient de `--input`, un
+    champ `query` vient d'un fichier ou porte une substitution du shell, ou aucun champ `query`
+    n'est écrit alors qu'un argument peut en apporter un (`$ARGUMENTS`, `@parametres`)."""
+    requetes = []
+    for i, a in enumerate(args):
+        if a == "--input" or a.startswith("--input="):
+            return True
+        champ = GH_API_CHAMP.fullmatch(a)
+        valeur = champ.group(1) if champ else _valeur_suivante(args, i) if a in GH_API_CHAMPS else ""
+        nom, egal, texte = valeur.partition("=")
+        if egal and nom == "query":
+            requetes.append(texte)
+    if not requetes:
+        return any(a.startswith("@") or SUBSTITUTION_DU_SHELL.search(a) or "$" in a for a in args)
+    return not all(_requete_lisible(requete) for requete in requetes)
 
 
 def _gh_api(args: list[str], ctx: Contexte) -> str | None:
@@ -802,17 +891,20 @@ def _gh_api(args: list[str], ctx: Contexte) -> str | None:
     texte = " ".join(args).lower()
     effective = (methode or ("POST" if champs else "GET")).upper()
     ecrit = effective != "GET" and point is not None
+    # Une requête qu'on ne lit pas ici (@fichier, --input, variable du shell) : une fusion, la
+    # création d'un dépôt, une lecture, rien ne le dit. Refusée dans les deux modes, sans lire le
+    # mode : ce qui est réservé à Edouard l'est quel que soit le mode.
+    if point is not None and POINT_GRAPHQL.search(point) and _graphql_illisible(args):
+        return REFUS_GRAPHQL_ILLISIBLE
     fusion_graphql = "mutation" in texte and bool(GRAPHQL_FUSION.search(texte))
-    # Corps qu'on ne lit pas ici (@fichier, --input, variables) : fusion possible.
-    opaque = point is not None and "graphql" in point.lower() and _graphql_opaque(args, texte)
     fusion_rest = ecrit and bool(API_FUSION.search(point.lower()))
-    if (fusion_graphql or opaque or fusion_rest) and ctx.depot_par_environnement:
+    if (fusion_graphql or fusion_rest) and ctx.depot_par_environnement:
         return REFUS_AUTRE_DEPOT  # GH_REPO, GIT_DIR… dans la commande : cible invérifiable
-    if fusion_graphql or opaque or fusion_rest:
+    if fusion_graphql or fusion_rest:
         motif = _refus_du_mode(ctx)  # le mode seulement : l'API ne lit jamais les contrôles
         if motif:
             return motif
-    if (fusion_graphql or opaque or fusion_rest) and ctx.hors_du_dossier:
+    if (fusion_graphql or fusion_rest) and ctx.hors_du_dossier:
         return REFUS_APRES_CD
     if ecrit and "/releases" in point.lower():
         return REFUS_ETIQUETTE
@@ -891,10 +983,13 @@ def _motif_segment(segment: list[str], ctx: Contexte, profondeur: int) -> str | 
                     ctx.dossier = INCONNU
     if any(CONFIG_PAR_ENVIRONNEMENT.search(jeton) for jeton in segment):
         return REFUS_CONFIG_ENVIRONNEMENT
-    if any(_pose_le_compte(jeton) for jeton in segment):
+    if _affecte_le_compte(segment):
         return REFUS_COMPTE
     segment = _sans_affectation(segment)
     i, enveloppe, dossiers, eclate = _enveloppes(segment)
+    # Devant la commande, ou derrière `env` : `GH_TOKEN=x gh …`, `env GH_HOST=h gh …`.
+    if any(COMPTE_AFFECTE.match(jeton) for jeton in segment[:i]):
+        return REFUS_COMPTE
     # Filet : derrière une enveloppe, un jeton qui ne peut pas nommer une commande (un nombre, un
     # dossier) est la valeur d'une option que la table ignore. Si git ou gh vient plus loin,
     # l'analyse repart de lui, dans un dossier inconnu : l'option pouvait en changer.
@@ -1018,7 +1113,7 @@ def _motif_lance(segment: list[str], ici: list[str], ctx: Contexte, profondeur: 
         return REFUS_GARDE_FOUS
     if commande.startswith("git-credential-") and _affiche_identifiants(commande, reste):
         return REFUS_IDENTIFIANTS
-    if commande in POSEURS and any(COMPTE_NOMME.search(a) for a in reste):
+    if _pose_le_compte(commande, reste):
         return REFUS_COMPTE
     if commande in CHANGE_DOSSIER:
         if commande == "pushd" and "-n" in reste:
@@ -1219,7 +1314,7 @@ def _motif_commande(commande: str, ctx: Contexte, profondeur: int = 0) -> str | 
         for texte, echappement, virgules, accolades in _variantes(commande, lecture):
             if CONFIG_PAR_ENVIRONNEMENT.search(texte):
                 return REFUS_CONFIG_ENVIRONNEMENT
-            if _pose_le_compte(texte):
+            if COMPTE_PAR_DOTNET.search(texte):
                 return REFUS_COMPTE
             ctx.dossier, ctx.hors_du_dossier = dossier, hors
             motif = _motif_lecture(texte, echappement, virgules, accolades, ctx, profondeur)
@@ -1263,7 +1358,7 @@ def motif_de_refus(
         for texte, echappement, virgules, accolades in _variantes(commande, outil):
             if CONFIG_PAR_ENVIRONNEMENT.search(texte):
                 return REFUS_CONFIG_ENVIRONNEMENT
-            if _pose_le_compte(texte):
+            if COMPTE_PAR_DOTNET.search(texte):
                 return REFUS_COMPTE
             # Chaque lecture part du dossier de la session, drapeau baissé : le dossier suivi et
             # le changement de dossier ne passent pas d'une lecture à l'autre.
@@ -1462,6 +1557,11 @@ def _executer_garde(args) -> int:
         commande = commande_de(entree, stricte=outil in LECTURES)
     except CommandeIllisible:
         _refuser("champ de commande d'un type inattendu, impossible à analyser")
+        return CODE_REFUS
+    if commande is None and args.codex and outil in LECTURES:
+        # L'outil de commande de Codex sans commande : son champ manque, ou a changé de nom. Rien
+        # ne dit ce qu'il lancerait, et un code 0 le laisserait passer.
+        _refuser("outil de commande sans commande à lire (champ `command` absent)")
         return CODE_REFUS
     if commande is None:  # un outil sans commande (lecture, recherche, MCP) : rien à lancer
         return 0

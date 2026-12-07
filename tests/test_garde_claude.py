@@ -728,8 +728,8 @@ def test_refus_budget_mode(tmp_path, monkeypatch, capsys):
     [
         # en mode session, refusée plus loin comme écriture par l'API ; ici, par le budget
         "gh api -X PUT repos/o/x/pulls/1/merge",
-        # en mode session, admise : seul le mode non lu la refuse
-        "gh api graphql -F query=@q.graphql",
+        # une mutation de fusion lisible : en mode session, refusée plus loin de même
+        "gh api graphql -f query='mutation { mergePullRequest(input: {}) { id } }'",
     ],
 )
 def test_refus_budget_par_l_api(commande):
@@ -1119,23 +1119,147 @@ def test_fusion_qui_nomme_le_depot_meme_le_sien_refusee(mode, attendu):
     assert attendu in motif
 
 
-GRAPHQL_OPAQUES = [
+# Un appel GraphQL dont le garde ne lit pas la requête : elle vient d'un fichier, de l'entrée, ou
+# d'une variable du shell. Ce peut être une fusion, la création d'un dépôt, une lecture : rien ne le
+# dit. Le verdict ne dépend pas du mode de fusion, qui n'est même pas lu (relecture de la PR du
+# renfort local, constat 2).
+LECTURE_PARAMETREE = (
+    "query($owner:String!,$name:String!,$n:Int!){ repository(owner:$owner,name:$name)"
+    "{ pullRequest(number:$n){ closingIssuesReferences(first:1){ totalCount } } } }"
+)
+GRAPHQL_ILLISIBLES = [
     "gh api graphql -F query=@q.graphql",
+    "gh api graphql -f query=@q.graphql",
+    "gh api graphql -Fquery=@q.graphql",
+    "gh api graphql --field=query=@q.graphql",
     "gh api graphql --input q.json",
-    "gh api graphql -f query='mutation($id:ID!){mergePullRequest(input:{pullRequestId:$id}){clientMutationId}}' -f id=x",
+    "gh api graphql --input=q.json",
+    "gh api --input q.json graphql",
+    "gh api https://api.github.com/graphql --input q.json",
+    "gh api /graphql?x=1 --input q.json",
+    # la requête, ou un de ses morceaux, vient d'une variable ou d'une substitution du shell
+    'gh api graphql -f query="$REQUETE"',
+    'gh api graphql -f query="mutation { $OPERATION(input: {}) { clientMutationId } }"',
+    'gh api graphql -f query="query { repository(owner: $PROPRIETAIRE) { id } }"',
+    # une variable de PowerShell à portée n'est pas une déclaration GraphQL
+    *(
+        f'gh api graphql -f query="query {{ repository(owner: ${portee}:PROPRIETAIRE) {{ id }} }}"'
+        for portee in ("env", "Env", "global", "script", "local", "private", "using")
+    ),
+    'gh api graphql -f query="query { viewer { login } } ${SUITE}"',
+    'gh api graphql -f query="query { viewer { login } } %SUITE%"',
+    'gh api graphql -f query="query { viewer { login } } $(cat suite.graphql)"',
+    # une variable déclarée, une autre non : la seconde vient du shell
+    'gh api graphql -f query="query($n:Int!){ repository(owner: $PROPRIETAIRE) { issue(number:$n) { id } } }" -F n=3',
+    # aucun champ `query` lisible : les arguments viennent d'ailleurs
+    "gh api graphql $ARGUMENTS",
+    'gh api graphql "${ARGUMENTS[@]}"',
+    "gh api graphql %ARGUMENTS%",
+    "gh api graphql @parametres",
+    # deux champs `query` : un seul illisible suffit
+    "gh api graphql -f query='query { viewer { login } }' -F query=@q.graphql",
 ]
+GRAPHQL_LECTURES = [
+    f"gh api graphql -f query='{LECTURE_PARAMETREE}' -f owner=o -f name=d -F n=3",
+    # la valeur d'une variable GraphQL vient du shell ou d'un fichier : la requête, elle, se lit
+    f"gh api graphql -f query='{LECTURE_PARAMETREE}' -f owner=\"$PROPRIETAIRE\" -f name=d -F n=$NUMERO",
+    f"gh api graphql -F owner=@proprietaire.txt -f name=d -F n=3 -f query='{LECTURE_PARAMETREE}'",
+    (
+        "gh api graphql --paginate -f query='query($endCursor:String){ viewer { repositories("
+        "first:100, after:$endCursor){ nodes { name } pageInfo { hasNextPage endCursor } } } }'"
+    ),
+    "gh api graphql -f query='{ viewer { login } }'",
+    # chaque façon d'écrire le champ : une forme que le garde ne lirait pas laisserait la requête
+    # sans champ `query`, et ses `$` la feraient refuser
+    *(
+        f"gh api graphql {forme}'{LECTURE_PARAMETREE}' -f owner=o -f name=d -F n=3"
+        for forme in (
+            "-F query=",
+            "--field query=",
+            "--raw-field query=",
+            "-fquery=",
+            "-Fquery=",
+            "--field=query=",
+            "--raw-field=query=",
+        )
+    ),
+    # sans champ `query` ni rien qui en apporte un : rien à lire, rien d'écrit
+    "gh api graphql",
+    "gh api repos/o/r/graphql",
+    # un autre point d'accès, dont le chemin contient le mot : ce n'est pas une requête GraphQL
+    "gh api repos/o/r/contents/docs/graphql.md?ref=$BRANCHE",
+    "gh api repos/o/graphql-outils/issues?per_page=$NOMBRE",
+    # ni un dépôt dont le nom finit par ce mot
+    "gh api repos/o/depot-graphql?per_page=$NOMBRE",
+]
+# Une mutation lisible que rien ne réserve : elle passe dans les deux modes, variables comprises.
+MUTATION_LIBRE = (
+    "gh api graphql -f query='mutation($id:ID!,$corps:String!){ addComment(input:{subjectId:$id,"
+    "body:$corps}){ clientMutationId } }' -f id=x -f corps=essai"
+)
+FUSION_PARAMETREE = (
+    "gh api graphql -f query='mutation($id:ID!){mergePullRequest(input:{pullRequestId:$id})"
+    "{clientMutationId}}' -f id=x"
+)
+MODES = ["session", "edouard", garde_claude.MODE_NON_LU]
 
 
-@pytest.mark.parametrize("commande", GRAPHQL_OPAQUES)
-def test_graphql_opaque_refuse_en_mode_edouard(commande):
-    motif = refus(commande, fusion=lambda d: "edouard")
-    assert motif is not None
-    assert "mode fusion : edouard" in motif
+def _motif_sans_lire_le_mode(commande, mode, outil):
+    """Le motif du garde, et la preuve que le mode n'a pas été lu."""
+    lus = []
+
+    def fusion(dossier):
+        lus.append(dossier)
+        return mode
+
+    motif = garde_claude.motif_de_refus(
+        commande, BRANCHE, lambda chemin: "lot-1/x", lambda pr: True, outil, fusion=fusion
+    )
+    assert lus == [], (commande, mode, outil)
+    return motif
 
 
-@pytest.mark.parametrize("commande", GRAPHQL_OPAQUES[:2])
-def test_graphql_opaque_admis_en_mode_session(commande):
-    assert refus(commande, fusion=lambda d: "session") is None
+@pytest.mark.parametrize("outil", ["Bash", "PowerShell", None])
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("commande", GRAPHQL_ILLISIBLES)
+def test_graphql_illisible_refuse_quel_que_soit_le_mode(commande, mode, outil):
+    motif = _motif_sans_lire_le_mode(commande, mode, outil)
+    assert motif == garde_claude.REFUS_GRAPHQL_ILLISIBLE, (commande, mode, outil, motif)
+
+
+@pytest.mark.parametrize("outil", ["Bash", "PowerShell", None])
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("commande", [*GRAPHQL_LECTURES, MUTATION_LIBRE])
+def test_graphql_lisible_admis_quel_que_soit_le_mode(commande, mode, outil):
+    """Une lecture paramétrée, la forme du workflow `texte-pr`, passe en mode `edouard` comme en
+    mode `session` : ses variables sont déclarées dans la requête, le garde la lit entière."""
+    assert _motif_sans_lire_le_mode(commande, mode, outil) is None, (commande, mode, outil)
+
+
+@pytest.mark.parametrize(
+    ("mode", "attendu"), [("session", "l'API"), ("edouard", "mode fusion : edouard")]
+)
+def test_graphql_fusion_parametree_refusee(mode, attendu):
+    """Une fusion lisible, ses variables déclarées : le mode se lit, et les deux modes refusent."""
+    assert attendu in refus(FUSION_PARAMETREE, fusion=lambda d: mode)
+
+
+@pytest.mark.parametrize("outil", ["Bash", None])
+def test_graphql_illisible_par_une_apostrophe_inversee(outil):
+    """En Bash, une apostrophe inversée substitue : la requête ne se lit pas. En PowerShell, elle
+    échappe le caractère suivant, et la requête se lit."""
+    bt = chr(96)
+    commande = f'gh api graphql -f query="query {{ viewer {{ login }} }} {bt}cat suite{bt}"'
+    assert _motif_sans_lire_le_mode(commande, "session", outil) == (
+        garde_claude.REFUS_GRAPHQL_ILLISIBLE
+    )
+    assert _motif_sans_lire_le_mode(commande, "session", "PowerShell") is None
+
+
+def test_le_refus_du_graphql_illisible_dit_quoi_ecrire():
+    motif = garde_claude.REFUS_GRAPHQL_ILLISIBLE
+    for fragment in ("--input", "@fichier", "variable du shell", "-f query=", "-F nom=valeur"):
+        assert fragment in motif, fragment
 
 
 def test_cli_fusion_admise_selon_github_et_branche_donnee(tmp_path):
@@ -1157,7 +1281,6 @@ GH_REPO_FUSIONS = [
     "declare -x GH_REPO=o/B && gh pr merge 12",
     "Set-Item env:GH_REPO o/B; gh pr merge 12",
     "export GH_REPO=o/B; gh api -X PUT repos/o/B/pulls/12/merge",
-    "export GH_REPO=o/B; gh api graphql -F query=@q.graphql",
     "export GH_REPO=o/B; gh api graphql -f query='mutation{mergePullRequest(input:{pullRequestId:\"x\"}){clientMutationId}}'",
 ]
 
@@ -1228,7 +1351,7 @@ APRES_CD = [
     r"Start-Process -Work ..\B -FilePath gh -ArgumentList 'pr merge 12'",
     r"start /D ..\B gh pr merge 12",
     "cd ../B && gh api -X PUT repos/o/B/pulls/12/merge",
-    "cd ../B && gh api graphql --input q.json",
+    "cd ../B && gh api graphql -f query='mutation { mergePullRequest(input: {}) { id } }'",
 ]
 
 
@@ -1954,6 +2077,38 @@ def test_m0_d12_un_outil_mcp_structure_passe():
     assert (r.returncode, r.stderr) == (0, b"")
 
 
+# Une entrée de l'outil de commande qui ne porte aucune commande : le champ a changé de nom, ou
+# manque. Rien ne dit ce que l'outil lancerait.
+SANS_COMMANDE = [
+    pytest.param({"tool_name": "Bash", "cwd": "."}, id="sans-tool_input"),
+    pytest.param({"tool_name": "Bash", "tool_input": {}, "cwd": "."}, id="tool_input-vide"),
+    pytest.param({"tool_name": "Bash", "tool_input": None, "cwd": "."}, id="tool_input-nul"),
+    pytest.param(
+        {"tool_name": "Bash", "tool_input": {"commande": "git push origin main"}, "cwd": "."},
+        id="un-autre-champ",
+    ),
+    pytest.param({"tool_name": "PowerShell", "tool_input": {}, "cwd": "."}, id="PowerShell"),
+    pytest.param({"tool_name": "Monitor", "tool_input": {}, "cwd": "."}, id="Monitor"),
+]
+MOTIF_SANS_COMMANDE = "modele-projet : refusé — outil de commande sans commande à lire"
+
+
+@pytest.mark.parametrize("entree", SANS_COMMANDE)
+def test_m0_d10_sous_codex_un_outil_de_commande_sans_commande_refuse(entree):
+    """D10 et D12 ensemble (relecture de la PR du renfort local, constat 3) : sous `--codex`,
+    l'outil de commande doit porter une commande que le garde lit, sinon il refuse, par 2 et un
+    motif ; l'outil MCP structuré, lui, passe toujours, sans rien sur la sortie d'erreur. Claude
+    Code garde son code 0 : son outil de commande porte toujours `command`."""
+    texte = json.dumps(entree)
+    r = lancer(texte, "--branche", "main")
+    assert (r.returncode, r.stderr) == (0, b""), entree
+    _refuse(lancer(texte, "--branche", "main", "--codex"), MOTIF_SANS_COMMANDE)
+    mcp = {"tool_name": "mcp__github__merge_pull_request", "tool_input": {"pull_number": 3}}
+    for options in (("--branche", "main"), ("--branche", "main", "--codex")):
+        r = lancer(json.dumps({**mcp, "cwd": "."}), *options)
+        assert (r.returncode, r.stderr) == (0, b""), options
+
+
 def test_m0_d12_apply_patch_n_est_pas_une_commande():
     """D12 : `apply_patch` porte son texte dans `tool_input.command`. Si le hook le retenait, le
     garde lirait ce texte comme une commande, et refuserait un correctif dont le contexte cite un
@@ -2011,6 +2166,20 @@ DEPOT_RESERVE = [
     'gh api graphql -f query=\'mutation { createRepository(input: {name: "essai"}) { clientMutationId } }\'',
     "bash -c 'gh repo create essai'",
     "pwsh -Command \"gh repo delete o/d --yes\"",
+    # chaque mutation GraphQL que le garde nomme (relecture de la PR du renfort local, constat 7)
+    *(
+        f"gh api graphql -f query='mutation($id:ID!){{ {operation}(input: {{repositoryId: $id}}) "
+        "{ clientMutationId } }' -f id=x"
+        for operation in (
+            "createRepository",
+            "cloneTemplateRepository",
+            "updateRepository",
+            "archiveRepository",
+            "unarchiveRepository",
+            "deleteRepository",
+            "transferRepository",
+        )
+    ),
 ]
 DEPOT_PERMIS = [
     "gh repo view",
@@ -2026,6 +2195,10 @@ DEPOT_PERMIS = [
     "gh api repos/o/d --jq .private",
     "gh api -X PATCH repos/o/d/issues/3 -f state=closed",
     "gh api repos/o/d/issues/3/comments -f body=essai",
+    # une lecture GraphQL paramétrée, la forme du workflow `texte-pr` ; une mutation d'autre chose
+    f"gh api graphql -f query='{LECTURE_PARAMETREE}' -f owner=o -f name=d -F n=3",
+    "gh api graphql -f query='query { repository(owner: \"o\", name: \"d\") { isArchived } }'",
+    MUTATION_LIBRE,
 ]
 MOTIF_DEPOT = "dépôt créé, supprimé ou réglé : à Edouard"
 
@@ -2049,6 +2222,60 @@ def test_m0_d7_la_lecture_d_un_depot_reste_permise(tmp_path, commande, client):
     entree = _entree(commande, tmp_path, client)
     r = lancer_avec_gh(tmp_path, entree, "--branche", "main", *client)
     assert (r.returncode, r.stderr) == (0, b""), commande
+
+
+def test_m0_d7_une_mutation_voisine_n_est_pas_celle_d_un_depot():
+    """Le nom d'une mutation de dépôt commence et finit là où il commence et finit :
+    `createRepositoryRuleset` est une règle, que le garde refuse sous son propre motif, pas la
+    création d'un dépôt ; un nom plus long, des deux côtés, est une autre mutation."""
+    commande = "gh api graphql -f query='mutation { createRepositoryRuleset(input: {}) { id } }'"
+    assert "l'API" in refus(commande)
+    for operation in ("updateRepositoryWebCommitSignoffSetting", "essaiCreateRepository"):
+        commande = f"gh api graphql -f query='mutation {{ {operation}(input: {{}}) {{ id }} }}'"
+        assert refus(commande) is None, operation
+
+
+MODES_LUS = [
+    pytest.param(SESSION, id="session"),
+    pytest.param((0, "fusion: edouard\n"), id="edouard"),
+]
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize("mode", MODES_LUS)
+@pytest.mark.parametrize(
+    "commande",
+    [
+        "gh api graphql --input corps.json",
+        "gh api graphql -F query=@requete.graphql",
+        'gh api graphql -f query="$REQUETE"',
+    ],
+)
+def test_m0_d7_un_corps_graphql_indetermine_est_refuse_dans_les_deux_modes(
+    tmp_path, commande, mode, client
+):
+    """D7 et D9 (relecture de la PR du renfort local, constat 2) : le garde ne lit pas la requête,
+    qui peut créer un dépôt comme fusionner une PR. Il refuse dans les deux modes, sans appeler
+    `gh` : le mode, que le faux `gh` répondrait, n'est pas lu."""
+    _montage_du_temoin(tmp_path)
+    faux_gh(tmp_path, {"api": mode})
+    entree = _entree(commande, tmp_path, client)
+    r = lancer_avec_gh(tmp_path, entree, "--branche", "main", *client)
+    _refuse(r, "modele-projet : refusé — requête GraphQL que le garde ne lit pas")
+    assert _appels(tmp_path) == "" and not list(tmp_path.glob("appel-*"))
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize("mode", MODES_LUS)
+def test_m0_d7_une_lecture_graphql_parametree_passe_dans_les_deux_modes(tmp_path, mode, client):
+    """Le témoin inverse : la lecture paramétrée du workflow `texte-pr` passe dans les deux modes,
+    sans que le garde appelle `gh`."""
+    _montage_du_temoin(tmp_path)
+    faux_gh(tmp_path, {"api": mode})
+    commande = f"gh api graphql -f query='{LECTURE_PARAMETREE}' -f owner=o -f name=d -F n=3"
+    r = lancer_avec_gh(tmp_path, _entree(commande, tmp_path, client), "--branche", "main", *client)
+    assert (r.returncode, r.stderr) == (0, b"")
+    assert _appels(tmp_path) == "" and not list(tmp_path.glob("appel-*"))
 
 
 COMPTE_RESERVE = [
@@ -2083,6 +2310,39 @@ COMPTE_RESERVE = [
     "setx GH_CONFIG_DIR C:/autre",
     # l'affectation n'apparaît qu'une fois les arguments de l'enveloppe rassemblés
     "powershell -Command '$env:GH_TOKEN' '=' 'x'",
+    # l'affectation, partout où le garde lit une commande (relecture de la PR, constat 4)
+    "GH_TOKEN=x",
+    "FOO=1 GH_TOKEN=x gh pr list",
+    "env -i GH_TOKEN=x gh pr list",
+    "if GH_TOKEN=x gh pr list; then echo oui; fi",
+    "(GH_HOST=exemple.test gh pr list)",
+    "git status && GH_TOKEN=x gh pr list",
+    'GH_TOKEN="$(cat jeton.txt)" gh pr list',
+    "GH_TOKEN=$(cat jeton.txt) gh pr list",
+    "readonly GH_HOST=exemple.test",
+    "typeset -x GH_TOKEN=x",
+    "local GH_TOKEN=x",
+    "mapfile -t GH_TOKEN < jeton.txt",
+    "readarray GH_HOST < hote.txt",
+    'cmd /c "set GH_TOKEN=x&& gh pr list"',
+    'set "GH_TOKEN=x"',
+    "set /p GH_TOKEN=<jeton.txt",
+    "printf -v GH_TOKEN %s x",
+    "printf -vGH_HOST %s exemple.test",
+    "$env:GH_TOKEN += 'x'",
+    "[string]$env:GH_HOST = 'exemple.test'",
+    "si env:GH_TOKEN x",
+    "Set-Content -Path env:GH_HOST -Value exemple.test",
+    "sc env:GH_HOST exemple.test",
+    "Add-Content env:GH_TOKEN x",
+    "ac env:GH_TOKEN x",
+    "New-Item -Path Env: -Name GH_TOKEN -Value x",
+    "ni env:GH_TOKEN -Value x",
+    '[System.Environment]::SetEnvironmentVariable("GH_HOST", "exemple.test")',
+    "[Environment]::SetEnvironmentVariable( 'GH_CONFIG_DIR', 'C:/autre' )",
+    "[Environment]::SetEnvironmentVariable ('GH_TOKEN', 'x')",
+    # l'appel n'apparaît qu'une fois les arguments de l'enveloppe rassemblés
+    "powershell -Command '[Environment]::SetEnvironmentVariable(' \"'GH_TOKEN',\" \"'x')\"",
 ]
 COMPTE_PERMIS = [
     "gh auth status",
@@ -2097,6 +2357,38 @@ COMPTE_PERMIS = [
     # une autre variable, dont le nom contient celui d'une variable de gh
     "MON_GH_HOST=exemple.test printenv MON_GH_HOST",
     "export GH_HOSTNAME=exemple.test",
+    "export MON_GH_HOST=exemple.test",
+    "$env:MON_GH_HOST = 'exemple.test'",
+    "Set-Item env:GH_HOSTNAME exemple.test",
+    # le même texte comme une donnée : une recherche, un affichage, un message, un fichier écrit
+    # (relecture de la PR du renfort local, constat 4)
+    "grep -n 'GH_HOST=' .env.exemple",
+    'grep -rn "GH_TOKEN=" docs',
+    "rg 'GITHUB_TOKEN=' .github",
+    "Select-String -Pattern 'GH_CONFIG_DIR=' -Path notes.md",
+    "Write-Output 'GH_HOST=exemple.test'",
+    'Write-Host "GH_HOST=exemple.test"',
+    "echo GH_HOST=exemple.test",
+    "printf GH_HOST",
+    "printf '%s\\n' GH_HOST",
+    "printf 'GH_HOST=%s\\n' exemple.test",
+    "printf '%s\\n' -v GH_TOKEN",
+    'git commit -m "docs: GH_TOKEN=x ne se pose pas dans une session"',
+    "Set-Content notes.txt 'GH_CONFIG_DIR=C:/autre'",
+    "Add-Content .env.exemple 'GH_TOKEN='",
+    "New-Item -Path notes -Name GH_TOKEN -ItemType File",
+    "set -e",
+    # une variable de PowerShell qui porte ce nom n'est pas celle de l'environnement
+    "$GH_HOST = 'exemple.test'",
+    "Set-Variable -Name GH_HOST -Value exemple.test",
+    "echo SetEnvironmentVariable GH_TOKEN",
+    # le nom dans la valeur d'une autre variable, ou nommé sans être posé
+    'NOTE="GH_TOKEN=x" printenv NOTE',
+    "set NOTE=GH_TOKEN=x",
+    "set GH_TOKEN",
+    "Set-Content env:NOTE 'GH_TOKEN=x'",
+    "Set-Item env:NOTE GH_TOKEN",
+    "env -u GH_TOKEN gh pr list",
 ]
 MOTIF_COMPTE = "changement de compte : à Edouard"
 
@@ -2123,6 +2415,18 @@ def test_m0_d8_aucun_jeton_dans_la_sortie(tmp_path, client):
     _refuse(r, "jeton gh exposé")
     assert JETON_INVENTE.encode() not in r.stdout + r.stderr
     assert _appels(tmp_path) == "" and not list(tmp_path.glob("appel-*"))
+
+
+@pytest.mark.parametrize("separateur", [chr(92), "/", ""])
+def test_d8_le_lecteur_env_de_powershell(separateur):
+    """`Env:\\GH_HOST`, `Env:/GH_HOST`, `Env:GH_HOST` : lus en PowerShell, où l'antislash est un
+    caractère ordinaire, les trois désignent la variable d'environnement."""
+    commande = f"Set-Item -Path Env:{separateur}GH_HOST -Value exemple.test"
+    assert refus_outil(commande, "PowerShell") == garde_claude.REFUS_COMPTE
+    # le lecteur seul, le nom à part
+    commande = f"New-Item -Path Env:{separateur} -Name GH_TOKEN -Value x"
+    assert refus_outil(commande, "PowerShell") == garde_claude.REFUS_COMPTE
+    assert refus_outil(f"New-Item -Path Env:{separateur}notes -Name GH_TOKEN", "PowerShell") is None
 
 
 @pytest.mark.parametrize("client", CLIENTS)
