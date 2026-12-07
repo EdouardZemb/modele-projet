@@ -2411,7 +2411,8 @@ def test_m0_d11_la_commande_du_hook_de_codex_du_modele_trouve_le_garde(tmp_path,
 
 
 def test_etape_du_garde_de_codex_passe_a_la_racine():
-    """L'étape de la CI, la même que celle du socle, trouve le garde branché dans ce dépôt."""
+    """L'étape de la CI, celle du socle au dossier des scripts près, trouve le garde branché dans
+    ce dépôt."""
     etapes = yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]["confidentialite"]["steps"]
     (etape,) = [e for e in etapes if e.get("name") == "Le garde de Codex est branché"]
     script = etape["run"].split(chr(10), 1)[1].rsplit("FIN", 1)[0]
@@ -2419,7 +2420,8 @@ def test_etape_du_garde_de_codex_passe_a_la_racine():
         [sys.executable, "-"], input=script, cwd=RACINE, capture_output=True, text=True, check=False
     )
     assert r.returncode == 0, r.stderr
-    # la même, mot pour mot : ce que les tests du socle éprouvent vaut pour celle-ci
+    # la même, à une ligne près, le dossier des scripts : ce que les tests du socle éprouvent
+    # vaut pour celle-ci
     socle = yaml.safe_load(
         (RACINE / "template/.github/workflows/modele-socle.yml").read_text(encoding="utf-8")
     )
@@ -2429,4 +2431,6 @@ def test_etape_du_garde_de_codex_passe_a_la_racine():
         for e in job["steps"]
         if e.get("name") == "Le garde de Codex est branché"
     ]
-    assert etape["run"] == du_socle["run"]
+    ici, la_bas = 'SCRIPTS = "template/scripts/modele/"', 'SCRIPTS = "scripts/modele/"'
+    assert etape["run"].count(ici) == 1 and du_socle["run"].count(la_bas) == 1
+    assert etape["run"] == du_socle["run"].replace(la_bas, ici)

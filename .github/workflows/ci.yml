@@ -515,18 +515,23 @@ jobs:
           # ne lit un refus que dans ce code et ce motif : sans eux, un lanceur absent ne
           # refuserait rien. \x27 est l'apostrophe, \x22 le guillemet.
           OPTIONS = "(?: --[a-z]+ [A-Za-z0-9_./-]+)*"
+          # Le dossier des scripts dans ce depot, depuis la racine du clone : tel quel sous sh,
+          # et sous cmd.exe, ou la barre est un antislash.
+          SCRIPTS = "template/scripts/modele/"
+          SH = re.escape(SCRIPTS)
+          CMD = re.escape(SCRIPTS.replace("/", "\\"))
           COMMANDES = {
               "command": re.compile(
                   r"sh -c \x27r=\$\(git rev-parse --show-toplevel\) && "
-                  r"sh \x22\$r/(?:template/)?scripts/modele/lancer\.sh\x22 "
-                  r"\x22\$r/(?:template/)?scripts/modele/garde_claude\.py\x22"
+                  + r"sh \x22\$r/" + SH + r"lancer\.sh\x22 "
+                  + r"\x22\$r/" + SH + r"garde_claude\.py\x22"
                   + OPTIONS
                   + r" --codex \|\| \{ echo \x22[A-Za-z][^\x22\x27$`\\]*\x22 >&2; exit 2; \}\x27"
               ),
               "commandWindows": re.compile(
                   r"\(for /f \x22delims=\x22 %i in \(\x27git rev-parse --show-toplevel\x27\) do "
-                  r"@call \x22%i\\(?:template\\)?scripts\\modele\\lancer\.cmd\x22 "
-                  r"\x22%i\\(?:template\\)?scripts\\modele\\garde_claude\.py\x22"
+                  + r"@call \x22%i\\" + CMD + r"lancer\.cmd\x22 "
+                  + r"\x22%i\\" + CMD + r"garde_claude\.py\x22"
                   + OPTIONS
                   + r" --codex\) \|\| \(echo [A-Za-z][^&|<>()\x22%^]* 1>&2 & exit 2\)"
               ),

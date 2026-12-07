@@ -435,6 +435,18 @@ def test_etape_du_garde_de_codex_branche(rendre):
             retouche(commandWindows=cmd.replace("--show-toplevel", "HEAD")),
             1,
         ),
+        # le dossier des scripts est celui du dépôt : la forme de la racine du modèle, sous
+        # `template/`, désigne dans un projet un lanceur qui n'existe pas
+        (
+            "command sous un autre dossier",
+            retouche(command=sh.replace("$r/scripts/", "$r/template/scripts/")),
+            1,
+        ),
+        (
+            "commandWindows sous un autre dossier",
+            retouche(commandWindows=cmd.replace("%i\\scripts\\", "%i\\template\\scripts\\")),
+            1,
+        ),
         ("command suivie d'une autre", retouche(command=sh + "; true"), 1),
         ("commandWindows suivie d'une autre", retouche(commandWindows=cmd + " & ver"), 1),
         ("command précédée d'une autre", retouche(command="true || " + sh), 1),
