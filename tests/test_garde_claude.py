@@ -2427,6 +2427,9 @@ def test_d8_le_lecteur_env_de_powershell(separateur):
     commande = f"New-Item -Path Env:{separateur} -Name GH_TOKEN -Value x"
     assert refus_outil(commande, "PowerShell") == garde_claude.REFUS_COMPTE
     assert refus_outil(f"New-Item -Path Env:{separateur}notes -Name GH_TOKEN", "PowerShell") is None
+    # le nom à part est un argument entier : une valeur qui le cite ne pose pas la variable
+    commande = f"New-Item -Path Env:{separateur} -Name NOTES -Value 'voir GH_TOKEN=x'"
+    assert refus_outil(commande, "PowerShell") is None
 
 
 @pytest.mark.parametrize("client", CLIENTS)

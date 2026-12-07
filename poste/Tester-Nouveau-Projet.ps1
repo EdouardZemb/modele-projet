@@ -948,11 +948,15 @@ try {
     New-Item -ItemType Directory -Path $fauxGh -Force | Out-Null
     [IO.File]::WriteAllText($indexEssai, $texteIndex, [Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText($motifsReel, "# liste d'essai`nmotif-temoin-absent`n", [Text.UTF8Encoding]::new($false))
-    # Le faux gh : il note ses arguments, répond « absent » à « repo view », et, à « repo create »,
-    # crée un dépôt git nu du dossier temporaire, dont il fait l'origine du dossier rendu.
+    # Le faux gh : il note ses arguments, répond « absent » à « repo view » (« présent », tant que
+    # le fichier `depot-existe` est à côté de lui), et, à « repo create », crée un dépôt git nu du
+    # dossier temporaire, dont il fait l'origine du dossier rendu.
     $corpsFauxGh = @'
 [IO.File]::AppendAllText((Join-Path $PSScriptRoot 'appels'), (($args -join ' ') + "`n"))
-if ($args.Count -ge 2 -and $args[0] -eq 'repo' -and $args[1] -eq 'view') { exit 1 }
+if ($args.Count -ge 2 -and $args[0] -eq 'repo' -and $args[1] -eq 'view') {
+    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'depot-existe')) { exit 0 }
+    exit 1
+}
 if ($args.Count -ge 3 -and $args[0] -eq 'repo' -and $args[1] -eq 'create') {
     $source = $args[[array]::IndexOf($args, '--source') + 1]
     $nu = Join-Path $PSScriptRoot ('distants\' + ($args[2] -replace '/', '--') + '.git')
@@ -1018,6 +1022,17 @@ exit 0
         $champs = "code : $($r.Code) ; terminé : $($sortie -match 'A blanc termin') ; étapes : $($sortie -match '\[1/\d+\]') ; appels : $($appels.Count), dont autres que des lectures : $($autres.Count) ; rien d'écrit : $(Test-RienEcrit)"
         Verifier "à blanc, $($cas.Nom) : le script passe (code 0), ne fait que lire, et rien n'est créé" ($r.Code -eq 0 -and $sortie -match 'A blanc termin' -and $sortie -match '\[1/\d+\]' -and $appels.Count -eq 2 -and $autres.Count -eq 0 -and (Test-RienEcrit)) $champs
     }
+
+    # -- à blanc, un préalable en échec (le dépôt existe déjà, dit le faux gh) : l'échec d'une
+    # étape sort par 1, par l'entrée normale du script, et le dit.
+    Vider-Temoin
+    $marqueExiste = Join-Path $fauxGh 'depot-existe'
+    [IO.File]::WriteAllText($marqueExiste, '')
+    try { $r = Lancer-Reel 'tube' ($argsReel + '-ABlanc') } finally { Remove-Item -LiteralPath $marqueExiste -Force }
+    $sortie = $r.Sortie
+    $appels = @(Lire-Temoin)
+    $champs = "code : $($r.Code) ; échec dit : $($sortie -match 'ECHEC') ; terminé : $($sortie -match 'A blanc termin') ; appels : $($appels.Count) ; rien d'écrit : $(Test-RienEcrit)"
+    Verifier 'à blanc, un préalable en échec (le dépôt existe déjà) : le script sort par 1, le dit, et rien n''est créé' ($r.Code -eq 1 -and $sortie -match 'ECHEC' -and $sortie -notmatch 'A blanc termin' -and $appels.Count -eq 2 -and (Test-RienEcrit)) $champs
 
     # -- le lancement réel, dans chacun de ces états, et sous chaque marque de Codex, seule : un
     # refus (code 1) avant toute étape.
