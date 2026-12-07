@@ -762,6 +762,7 @@ README.md                                [S]
 .githooks/pre-push                       [G]
 .claude/settings.json                    mixte (§8) : hook PreToolUse (outils Bash et PowerShell)
 .claude/skills/consigner/SKILL.md        [G] une compétence, la forme recommandée des commandes
+.codex/hooks.json                        [G] le garde, branché dans Codex (hook PreToolUse, depuis le lot 23)
 .claude/plans/                           un plan par lot, supprimé par la PR de clôture
 .github/workflows/ci.yml                 [S] le job `verifier` du projet, qui appelle les workflows du modèle
 .github/workflows/modele-socle.yml       [G] réutilisable
@@ -1189,7 +1190,10 @@ est celui du lot 1.**
 
 - 👤 Préalable : créer `EdouardZemb/modele-projet`, public.
 - 🤖 Installer Copier sur le poste avec `pipx`. Python 3.12 y est.
-- **`Nouveau-Projet.ps1`**, enregistré en UTF-8 avec BOM, en paramètres plutôt qu'en `Read-Host` :
+- **`Nouveau-Projet.ps1`**, enregistré en UTF-8 avec BOM, en paramètres plutôt qu'en `Read-Host`.
+  👤 Edouard le lance : depuis le lot 23, le garde refuse `gh repo create` à une session, et le
+  lancement réel demande une console et le nom du projet retapé, sa seule lecture ; une session ne
+  le lance qu'avec `-ABlanc`. Ses étapes :
   1. vérifier les préalables (`copier`, `gh` connecté, Python) et refuser un dossier qui existe
      déjà ;
   2. `copier copy --vcs-ref <dernière étiquette> gh:EdouardZemb/modele-projet

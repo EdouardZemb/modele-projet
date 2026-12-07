@@ -14,7 +14,18 @@ import threading
 import documentation
 import pytest
 import yaml
-from conftest import PERIMES, RACINE, sans_echappatoire, trouver_bash
+from conftest import (
+    MOTIF_DU_TEMOIN,
+    PERIMES,
+    RACINE,
+    TEMOIN_DU_GARDE,
+    env_du_temoin,
+    hook_codex,
+    lancer_hook_codex,
+    sans_echappatoire,
+    temoin_vide,
+    trouver_bash,
+)
 from test_combinaisons import CLOTURE, SCHEMA, lien_casse
 
 CI = RACINE / ".github/workflows/ci.yml"
@@ -1192,7 +1203,7 @@ def test_claude_md_dit_la_commande_du_releve():
             "Les plans en cours qui « refuseraient s'ils étaient neufs » sont une information : "
             "ils ne rendent pas le code 1"
         ),
-        "seuls les dossiers exclus des formateurs sont comparés",
+        "seuls les chemins exclus des formateurs sont comparés",
         # aucun projet relevé est une information, et rend 0 (spec du lot 17, § 5.4) ; `gh` jamais
         # connecté sort par 4, et rend 64 (revue finale du lot 17, puis la relecture de ses
         # corrections)
@@ -2360,3 +2371,66 @@ def test_docker_logs_options_en_temps_borne():
         timeout=30,
     )
     assert float(sortie.stdout) < 1, sortie.stdout
+
+
+# --- le hook de Codex du dépôt modèle ------------------------------------------------------------
+
+
+def test_hook_codex_du_depot_modele():
+    """Le jumeau du hook livré : les mêmes commandes, vers `template/scripts/modele/`, avec la
+    branche et le mode que ce dépôt donne au garde, faute de `reglages.py` rendu. Comme les deux
+    `.claude/settings.json`."""
+    matcher, crochet = hook_codex(RACINE)
+    matcher_livre, livre = hook_codex(RACINE / "template")
+    assert matcher == matcher_livre
+    attendu = dict(livre)
+    for champ, barre in (("command", "/"), ("commandWindows", chr(92))):
+        attendu[champ] = (
+            livre[champ]
+            .replace(f"scripts{barre}modele", f"template{barre}scripts{barre}modele")
+            .replace(" --codex", " --branche main --fusion session --codex")
+        )
+        assert attendu[champ].count(f"template{barre}scripts{barre}modele{barre}") == 2, champ
+        assert attendu[champ].count("--branche main --fusion session --codex") == 1, champ
+    assert crochet == attendu
+
+
+@pytest.mark.skipif(not (RACINE / ".git").exists(), reason="pas de dépôt git autour du modèle")
+def test_m0_d11_la_commande_du_hook_de_codex_du_modele_trouve_le_garde(tmp_path, env_isole):
+    """D11, depuis ce dépôt : lancée comme Codex la lance, depuis un sous-dossier, la commande du
+    hook de la racine du modèle trouve le garde sous `template/`, qui refuse la commande témoin
+    sans appeler `gh`, et admet le reste."""
+    env, faux = env_du_temoin(tmp_path, env_isole())
+    _, crochet = hook_codex(RACINE)
+    for cwd in (RACINE / "tests", RACINE):
+        code, erreur = lancer_hook_codex(crochet, TEMOIN_DU_GARDE, cwd, env)
+        assert code == 2, (cwd, erreur)
+        assert erreur.startswith("modele-projet : refusé — " + MOTIF_DU_TEMOIN), (cwd, erreur)
+        assert temoin_vide(faux), cwd
+        assert lancer_hook_codex(crochet, "git status", cwd, env) == (0, ""), cwd
+
+
+def test_etape_du_garde_de_codex_passe_a_la_racine():
+    """L'étape de la CI, celle du socle au dossier des scripts près, trouve le garde branché dans
+    ce dépôt."""
+    etapes = yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]["confidentialite"]["steps"]
+    (etape,) = [e for e in etapes if e.get("name") == "Le garde de Codex est branché"]
+    script = etape["run"].split(chr(10), 1)[1].rsplit("FIN", 1)[0]
+    r = subprocess.run(
+        [sys.executable, "-"], input=script, cwd=RACINE, capture_output=True, text=True, check=False
+    )
+    assert r.returncode == 0, r.stderr
+    # la même, à une ligne près, le dossier des scripts : ce que les tests du socle éprouvent
+    # vaut pour celle-ci
+    socle = yaml.safe_load(
+        (RACINE / "template/.github/workflows/modele-socle.yml").read_text(encoding="utf-8")
+    )
+    (du_socle,) = [
+        e
+        for job in socle["jobs"].values()
+        for e in job["steps"]
+        if e.get("name") == "Le garde de Codex est branché"
+    ]
+    ici, la_bas = 'SCRIPTS = "template/scripts/modele/"', 'SCRIPTS = "scripts/modele/"'
+    assert etape["run"].count(ici) == 1 and du_socle["run"].count(la_bas) == 1
+    assert etape["run"] == du_socle["run"].replace(la_bas, ici)

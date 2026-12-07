@@ -9,7 +9,7 @@ garde-fous qu'il distribue : hooks git, garde de Claude, CI, règle de protectio
 ## État
 
 Version en service : `v0.17.0`, publiée le 30/11/2026, dans les huit projets depuis le 01/12.
-Le lot 23 (#174) est en cours. Sa première tranche réunit les consignes de Claude Code et Codex.
+Le lot 23 (#174) est en cours : les consignes de Claude Code et Codex réunies, le garde dans Codex.
 La `v0.17.0` a apporté l'essentiel de la méthode (`docs/modele/essentiel.md`), importé à la place
 de la méthode entière, et la porte de la mémoire de `CLAUDE.md`, qui avertit au-delà de 22 000
 octets et refusera le dépassement à la version suivante (#171) : les huit mémoires tiennent dans
@@ -139,7 +139,7 @@ Le cadrage est dans `docs/cadrage.md` ; ce que les lots ont appris, dans `docs/r
   information : ils ne rendent pas le code 1, comme les contrôles propres d'une règle, et comme la
   ligne « aucun projet né du modèle relevé », d'un relevé qui n'en trouve aucun, par exemple sous un
   `--compte` qui n'est pas celui de `gh` : il rend alors 0. Parmi les fichiers gérés, seuls les
-  dossiers exclus des formateurs sont comparés, pas le gabarit de PR ni les autres fichiers gérés
+  chemins exclus des formateurs sont comparés, pas le gabarit de PR ni les autres fichiers gérés
   hors d'eux. Par défaut, il compare ceux que le modèle change entre la version de chaque projet et
   la tête, et un projet à la version de la tête n'en montre aucun. `--depuis <ancienne étiquette>`
   ouvre cet intervalle pour tous les projets, chacun comparé au modèle à sa version : il compare les

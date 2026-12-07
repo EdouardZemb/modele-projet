@@ -28,6 +28,7 @@ def test_rend_le_socle_et_les_dossiers(rendre):
         ".githooks/pre-commit",
         "scripts/modele/confidentialite.py",
         ".claude/settings.json",
+        ".codex/hooks.json",
         ".github/workflows/modele-socle.yml",
         ".github/workflows/modele-historique.yml",
         ".github/workflows/ci.yml",

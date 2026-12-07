@@ -34,8 +34,8 @@ Ils s'ajoutent à ceux du projet.
 - Ne jamais relancer `texte-pr` : une relance relit le titre et le corps d'origine. Pour relire le
   texte d'une PR, on retouche son titre ou son corps.
 - Les chemins gérés (`.githooks/`, `scripts/modele/`, `docs/modele/`, `.github/modele/`,
-  `.github/workflows/modele-*.yml`, `.claude/skills/consigner/`) restent exclus des formateurs et
-  des linters du projet.
+  `.github/workflows/modele-*.yml`, `.claude/skills/consigner/`, `.codex/hooks.json`) restent
+  exclus des formateurs et des linters du projet.
 - Un conflit de `copier update` dans un fichier géré se résout en faveur du modèle.
 - Un constat de l'historique ne s'accepte dans `.github/constats-acceptes.txt` qu'avec Edouard, qui
   relit cette liste.
@@ -51,8 +51,9 @@ ni `core.hooksPath` modifié.
 - Les hooks git : la confidentialité de ce qui est indexé (`pre-commit`) ; le format Conventional
   Commits, l'en-tête à 100 caractères au plus (`commit-msg`) ; aucun envoi sur la branche
   principale (`pre-push`).
-- Le garde de Claude : ni envoi ni force-push vers la branche principale ; ni étiquette ni
-  publication, qui sont à Edouard ; aucune fusion avant que tout soit vert, ni en mode `edouard`.
+- Le garde de Claude, que Codex lance aussi, son hook approuvé par Edouard : ni envoi ni force-push
+  vers la branche principale ; ni étiquette, ni publication, ni dépôt créé, ni changement de
+  compte, qui sont à Edouard ; aucune fusion avant que tout soit vert, ni en mode `edouard`.
   On fusionne par `gh pr merge <n>`, depuis le clone, sans `cd`. Un texte qui cite une commande
   refusée passe par un fichier : `git commit -F`, `gh pr create --body-file`.
 - La CI : la confidentialité, les commits, les plans de `.claude/plans/`, la documentation de la

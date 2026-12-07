@@ -419,6 +419,7 @@ CHEMINS_GERES = (
     "`.github/modele/`",
     "`.github/workflows/modele-*.yml`",
     "`.claude/skills/consigner/`",
+    "`.codex/hooks.json`",
 )
 
 
@@ -2698,3 +2699,151 @@ def test_la_porte_refuse_apres_la_v0_17_0():
     premiere = tuple(int(n) for n in entrees[0])
     if premiere > (0, 17, 0):
         assert documentation.MEMOIRE_REFUSE is True
+
+
+def test_methode_dit_le_garde_dans_codex():
+    """Lot 23 : « Les garde-fous » dit le garde dans Codex (l'approbation par Edouard, la
+    vérification par la commande témoin, le retour, ce que le hook ne garde pas, les épreuves
+    qu'une correction du garde périme) et les deux refus de plus. Le témoin, son motif et le délai
+    sont ceux des tests et du hook livré."""
+    import json
+
+    from conftest import MOTIF_DU_TEMOIN, TEMOIN_DU_GARDE
+
+    section = " ".join(lire(METHODE).split("## Les garde-fous", 1)[1].split("\n## ", 1)[0].split())
+    for fragment in (
+        "| hook Codex `PreToolUse` (`.codex/hooks.json` : l'outil `Bash`, et tout outil MCP) |",
+        "(voir plus bas, « Le garde dans Codex »)",
+        "**Le garde dans Codex.**",
+        "Il le lance avec `--codex`",
+        "refuse, par le code 2 et un motif",
+        "là où Claude Code reçoit le code 1, Codex reçoit un refus",
+        # tests/test_mise_a_jour.py : Copier laisse un conflit en ligne, sans choisir
+        (
+            "Un projet qui portait déjà son `.codex/hooks.json` reçoit un conflit à la mise à "
+            "jour : il se résout en faveur du modèle, et la CI refuse le fichier tant que le "
+            "conflit y reste"
+        ),
+        (
+            "tape `/hooks`, relit la commande, qui est celle de `.codex/hooks.json`, et "
+            "l'approuve : un geste, un seul"
+        ),
+        "Un hook neuf ou changé est ignoré jusque-là",
+        # le refus de ce garde, parmi ceux que Codex lit (relecture, remarque 11)
+        "Le code 2 suivi d'un motif sur la sortie d'erreur est le refus que ce garde emploie",
+        "un outil `Bash` sans commande",
+        # d'où vient la déclaration, d'où part sa commande (relecture, constat 1)
+        "**D'où vient le hook.**",
+        "Dans un worktree, il lit celle du **clone principal**, pas celle du worktree",
+        "seulement si le worktree porte lui-même un dossier `.codex/`",
+        "cherche le garde à la racine de ce dossier (`git rev-parse --show-toplevel`)",
+        "la déclaration est celle du clone principal, et le garde lancé celui du worktree",
+        (
+            "Un worktree n'a donc pas de garde tant que le clone principal ne porte pas le "
+            "fichier, et rien ne le dit"
+        ),
+        "on met le clone principal à jour avant d'ouvrir Codex dans un worktree",
+        "Une branche ne change pas le hook que Codex lance depuis un worktree",
+        # où vivent l'approbation et l'activation
+        "dans `~/.codex/config.toml` (`[hooks.state]`)",
+        "sous une clé faite du chemin du fichier lu",
+        "Elle vaut pour ce clone et pour ses worktrees, sur ce poste",
+        "Une remise en forme du fichier ne la périme pas",
+        # le témoin positif d'abord (relecture, constat 10)
+        "Par un témoin qui a d'abord fonctionné",
+        "un double de `gh`",
+        "montre que c'est lui que le shell trouve",
+        f"Avant l'approbation, la commande témoin `{TEMOIN_DU_GARDE}`",
+        "le double est atteint, et rien ne garde encore",
+        (
+            f"est refusée par le motif du garde (« {MOTIF_DU_TEMOIN} »), et le fichier n'a pas "
+            "une ligne de plus"
+        ),
+        "Il faut les deux",
+        "Le témoin ne se lance jamais contre le vrai `gh`",
+        "`/hooks` désactive un hook : Codex ne le lance plus",
+        "désactiver n'écrit que l'activation (`enabled`), sans retirer l'approbation",
+        (
+            "Un hook absent (une branche d'avant lui, ou un clone principal en retard sur son "
+            "worktree), non approuvé, désactivé, ou changé depuis son approbation"
+        ),
+        "une session qui modifie `.codex/hooks.json` travaille sans garde",
+        # ce que la CI lit, et ce qu'elle ne voit pas (relecture, constat 5)
+        "La CI ne lit que le fichier du dépôt",
+        "écarte `apply_patch`, que Codex présente aussi sous les noms `Edit` et `Write`",
+        "Elle ne voit ni l'approbation ni l'activation, qui sont sur le poste",
+        "`--dangerously-bypass-hook-trust`, qui lance un hook activé sans approbation",
+        "une option `-c` qui porte l'état d'un hook (`hooks.state`)",
+        "son shell ne démarrant pas",
+        "un lanceur ou un garde absent refuse, par la commande du hook elle-même",
+        "Un outil MCP dont l'entrée n'est pas une commande, `apply_patch`",
+        "toute intégration qui agit sur GitHub sans passer par un outil local",
+        "un hook d'outil est un garde-fou utile, pas une frontière",
+        (
+            "Après une correction du garde, elle se redéroule depuis chaque outil, même si la "
+            "déclaration du hook n'a pas changé"
+        ),
+        "**Créer un dépôt et changer de compte sont à Edouard**, dans les deux modes",
+        "`gh repo` hors `view`, `list` et `clone`",
+        "`gh auth` hors `status`",
+        "`GH_TOKEN`, `GITHUB_TOKEN`, `GH_CONFIG_DIR` ou `GH_HOST`",
+        "C'est une recherche dans le texte, à la place où une commande pose une variable",
+        "la nommer ailleurs (`grep GH_TOKEN`, `echo GH_HOST=x`, le message d'un commit) passe",
+        "une variable posée derrière un programme qu'il ne relit pas (`find -exec`)",
+        # relecture, constat 2 : le verdict ne dépend plus du mode
+        "Une requête GraphQL qu'il ne peut pas lire",
+        "est refusée dans les deux modes : elle peut créer un dépôt comme fusionner",
+        "Le garde ne retire aucun droit sur GitHub",
+    ):
+        assert fragment in section, fragment
+    # relecture, constat 10 : le vrai `gh` n'est plus le témoin, et rien n'est dit sans effet
+    assert "La commande n'a aucun effet, avec ou sans garde" not in section
+    assert "Si c'est `gh` qui répond ne pas la connaître" not in section
+
+    # Les limites que la méthode nomme sont celles du garde : ce qu'elle dit refusé l'est, ce
+    # qu'elle dit admis ou échappé passe.
+    def lu(commande):
+        return garde_claude.motif_de_refus(
+            commande, "main", lambda chemin: "lot-1/x", lambda pr: True, fusion=lambda d: "session"
+        )
+
+    en_clair = (
+        "gh api graphql -f query='query($n:Int!){ viewer { repositories(first:$n)"
+        "{ totalCount } } }' -F n=3"
+    )
+    for commande in (
+        "grep GH_TOKEN fichier",
+        "echo GH_HOST=x",
+        'git commit -m "docs: GH_TOKEN=x"',
+        "find . -name x -exec env GH_HOST=exemple.test gh pr list ;",
+        en_clair,
+    ):
+        assert lu(commande) is None, commande
+    for commande in (
+        "GH_HOST=exemple.test gh pr list",
+        "export GH_HOST=exemple.test",
+        "set GH_TOKEN=x",
+        "setx GH_TOKEN x",
+        "$env:GH_TOKEN = 'x'",
+        "Set-Item Env:GH_TOKEN x",
+    ):
+        assert lu(commande) == garde_claude.REFUS_COMPTE, commande
+    for commande in (
+        "gh api graphql --input requete.json",
+        "gh api graphql -f query=@requete.graphql",
+        'gh api graphql -f query="$REQUETE"',
+    ):
+        assert lu(commande) == garde_claude.REFUS_GRAPHQL_ILLISIBLE, commande
+    for hooks in (TEMPLATE / ".codex/hooks.json", RACINE / ".codex/hooks.json"):
+        ((groupe,),) = json.loads(lire(hooks))["hooks"].values()
+        (crochet,) = groupe["hooks"]
+        assert f"qui dépasse son délai de {crochet['timeout']} secondes" in section, hooks
+    # Le refus du garde nomme ce que la méthode nomme.
+    for motif in (garde_claude.REFUS_DEPOT, garde_claude.REFUS_COMPTE):
+        assert "à Edouard" in motif
+    essentiel = " ".join(lire(TEMPLATE / "docs/modele/essentiel.md").split())
+    assert (
+        "Le garde de Claude, que Codex lance aussi, son hook approuvé par Edouard : ni envoi ni "
+        "force-push vers la branche principale ; ni étiquette, ni publication, ni dépôt créé, ni "
+        "changement de compte, qui sont à Edouard"
+    ) in essentiel

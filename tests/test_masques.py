@@ -746,6 +746,7 @@ EXAMINES_COMMUNS = (
     ".github/pull_request_template.md",
     ".claude/skills/consigner/SKILL.md",
     ".claude/settings.json",
+    ".codex/hooks.json",
 )
 EXAMINES_SERVEUR_CODE = (
     *EXAMINES_COMMUNS,
@@ -810,6 +811,7 @@ PLANTES = (
     "scripts/modele/Cles/id.txt",
     "scripts/modele/vieux.pyc",
     ".claude/settings.local.json",
+    ".codex/config.toml",
     "scripts/modele/__pycache__/lancer.cpython-312.pyc",
 )
 # Un dépôt de code n'a rien de l'instance : un `.sops.yaml`, un env ou un `.enc` y sont locaux.
@@ -840,6 +842,7 @@ REGLES = {
     "enc": (".", "*.enc\n"),
     "sops": (".", ".sops.yaml\n"),
     "claude": (".", ".claude/\n"),
+    "codex": (".", ".codex/\n"),
     "liste-blanche": (".", "*\n!*/\n!.gitignore\n"),
     "etoile": (".", "*\n!.gitignore\n"),
     "imbrique-secrets": ("secrets", "*\n!.gitignore\n"),

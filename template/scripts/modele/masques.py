@@ -55,6 +55,7 @@ CHEMINS_COMMUNS: tuple[str, ...] = (
     ".github/pull_request_template.md",
     ".claude/skills/consigner/",
     ".claude/settings.json",
+    ".codex/hooks.json",
     ".copier-answers.yml",
 )
 # La cible `serveur`. `deploiement/` est mixte : un projet y garde ses fichiers à côté de ceux du

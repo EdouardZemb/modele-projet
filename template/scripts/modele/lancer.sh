@@ -10,4 +10,10 @@ for candidat in python3 python "py -3"; do
   fi
 done
 echo "modele-projet : aucun Python 3.10 ou plus récent (essayés : python3, python, py -3)." >&2
+# Sous --codex (le hook de Codex), tout code qui n'est ni 0 ni 2 laisserait Codex lancer la commande.
+for argument in "$@"; do
+  if [ "$argument" = "--codex" ]; then
+    exit 2
+  fi
+done
 exit 1

@@ -40,7 +40,8 @@ poste\Nouveau-Projet.ps1 -Nom <nom> -Description "<…>" -Cible serveur -Domaine
 `-Nom` et `-Description` sont obligatoires. `-Cible serveur` crée deux dépôts : le code, et ses
 données dans `<nom>-donnees`, privé (M-0006) ; la mise en service suit ensuite
 `docs/exploitation.md` du projet. `-ABlanc` décrit chaque étape et affiche sa commande, sans rien
-créer. L'usage complet est dans l'en-tête du script.
+créer. Sans `-ABlanc`, le script demande une console et le nom du projet retapé. L'usage complet
+est dans l'en-tête du script.
 
 Ou directement avec Copier, sur une étiquette publiée :
 

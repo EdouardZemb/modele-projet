@@ -314,3 +314,91 @@ def faux_gh_lent(dossier, texte="[]"):
 def appels_de(dossier):
     """Les appels notés par `faux_gh`, même simultanés : un fichier `appel-<arg1>-<arg2>` par type d'appel."""
     return "".join(f.read_text(encoding="utf-8") for f in sorted(dossier.glob("appel-*")))
+
+
+# --- le hook de Codex (`.codex/hooks.json`) ------------------------------------------------------
+
+# La commande témoin : sans effet, que le garde refuse par un motif reconnaissable (« commande gh
+# inconnue »). Si le garde manque, elle n'atteint qu'un faux `gh`, qui note l'appel ; si le faux
+# `gh` manque aussi, le vrai ne connaît pas cette commande, et ne fait rien.
+TEMOIN_DU_GARDE = "gh temoin-du-garde"
+MOTIF_DU_TEMOIN = "commande gh inconnue"
+# Ce que la commande du hook écrit quand le garde n'a pas rendu 0, lanceur absent compris.
+REFUS_DU_HOOK_CODEX = "modele-projet : refus du hook de Codex, code non nul."
+
+
+def hook_codex(racine):
+    """Le motif et le gestionnaire du hook `PreToolUse` de `.codex/hooks.json`, qui n'en porte
+    qu'un. Codex refuse un champ inconnu à la racine du fichier (`deny_unknown_fields`)."""
+    import json
+
+    doc = json.loads((racine / ".codex/hooks.json").read_text(encoding="utf-8"))
+    assert set(doc) == {"hooks"}, doc
+    assert set(doc["hooks"]) == {"PreToolUse"}, doc
+    (groupe,) = doc["hooks"]["PreToolUse"]
+    assert set(groupe) == {"matcher", "hooks"}, groupe
+    (crochet,) = groupe["hooks"]
+    return groupe["matcher"], crochet
+
+
+def retenu_par_codex(matcher, outil):
+    """Le filtre de Codex 0.172.0 (`codex-rs/hooks/src/engine/matcher.rs`) : vide ou `*`, tout ; un
+    motif fait de lettres, de chiffres, de `_` et de `|` se compare mot à mot ; tout autre est une
+    expression **cherchée** dans le nom de l'outil, et non comparée au nom entier."""
+    if matcher in ("", "*"):
+        return True
+    if re.fullmatch(r"[A-Za-z0-9_|]+", matcher):
+        return outil in matcher.split("|")
+    return re.search(matcher, outil) is not None
+
+
+def _par_le_shell_de_codex(ligne, cwd, env, entree=""):
+    """Lance `ligne` comme Codex 0.172.0 lance la commande d'un hook (`command_runner.rs`) : sous
+    Windows, `cmd.exe /C "<ligne>"`, la ligne brute entre guillemets ; ailleurs, `$SHELL -lc
+    <ligne>`, `/bin/sh` à défaut. Depuis `cwd`, le dossier de la session."""
+    if sys.platform == "win32":
+        commande = f'{env.get("COMSPEC", "cmd.exe")} /C "{ligne}"'
+    else:
+        commande = ["/bin/sh", "-lc", ligne]
+    return subprocess.run(
+        commande, input=entree.encode("utf-8"), cwd=cwd, env=env, capture_output=True, check=False
+    )
+
+
+def lancer_hook_codex(crochet, commande, cwd, env):
+    """Lance le hook de Codex sur une commande de son outil `Bash`, depuis `cwd`. Rend (code,
+    sortie d'erreur). Sous Windows, c'est `commandWindows` qui part ; ailleurs, `command`."""
+    import json
+
+    entree = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": commande},
+        "cwd": str(cwd),
+        "session_id": "s-1",
+        "turn_id": "t-1",
+    }
+    ligne = crochet["commandWindows" if sys.platform == "win32" else "command"]
+    r = _par_le_shell_de_codex(ligne, cwd, env, json.dumps(entree))
+    return r.returncode, r.stderr.decode("utf-8", errors="replace")
+
+
+def env_du_temoin(tmp_path, env):
+    """Un faux `gh` en tête du PATH de `env`, sans la variable que seul Claude Code pose. Établit
+    que le témoin fonctionne dans ce montage : appelé par le même shell, depuis le même PATH, le
+    faux `gh` note bien son appel. Sans cela, un témoin vide ne prouverait rien : le double
+    pourrait être introuvable. Rend (env, dossier du faux `gh`), le témoin remis à vide."""
+    faux = tmp_path / "faux-gh"
+    faux.mkdir()
+    faux_gh(faux, {})
+    env = {**env, "PATH": str(faux) + os.pathsep + env["PATH"]}
+    env.pop("CLAUDE_PROJECT_DIR", None)
+    _par_le_shell_de_codex(TEMOIN_DU_GARDE, tmp_path, env)
+    assert "temoin-du-garde" in (faux / "appels").read_text(encoding="utf-8")
+    for trace in [faux / "appels", *faux.glob("appel-*")]:
+        trace.unlink()
+    return env, faux
+
+
+def temoin_vide(faux):
+    return not (faux / "appels").exists() and not list(faux.glob("appel-*"))

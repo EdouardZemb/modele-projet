@@ -703,6 +703,562 @@ try {
     if (Test-Path -LiteralPath $racineRendu) { Remove-Item -LiteralPath $racineRendu -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+# ------------------------------------------------------------ le lancement réel demande Edouard
+# Tout tourne sur des doubles, sans réseau ni identifiant réel : un faux gh en tête du PATH, qui
+# note chaque appel dans un témoin, ne lit jamais son entrée et n'affiche rien ; le modèle rendu
+# depuis un dossier local, vérifié avant tout lancement ; git sous une configuration d'essai, sans
+# celle du poste ni celle du système, et sans autre transport que les dossiers locaux ; pour dépôts
+# distants, des dépôts git nus du dossier temporaire, que le faux gh crée à « repo create ». Les
+# vérifications ne gardent de la sortie du script que les champs qu'elles attendent : un échec
+# n'affiche jamais cette sortie. De chaque enfant, elles relèvent aussi le code de sortie.
+Write-Host 'Lancement réel (sur doubles : faux gh, source locale, dépôts distants locaux)'
+$racineReel   = Join-Path ([IO.Path]::GetTempPath()) ("reel-{0}" -f ([guid]::NewGuid().ToString('N').Substring(0, 8)))
+$fauxGh       = Join-Path $racineReel 'faux-gh'
+$temoinGh     = Join-Path $fauxGh 'appels'
+$distantsReel = Join-Path $fauxGh 'distants'
+$codeReel     = Join-Path $racineReel 'code'
+$indexEssai   = Join-Path $racineReel 'index.md'
+$motifsReel   = Join-Path $racineReel 'motifs.txt'
+$gitEssai     = Join-Path $racineReel 'gitconfig-essai'
+
+function Resolve-SourceLocale([string] $Source) {
+    # Le dossier local d'un modèle, résolu, ou $null : ni adresse (gh:, https://, file://, git@…),
+    # ni partage du réseau, ni dossier absent, ni dossier sans copier.yml. Une adresse est écartée
+    # sur son texte, avant toute lecture : aucune requête ne part.
+    if (-not $Source) { return $null }
+    if ($Source -match '^[A-Za-z][A-Za-z0-9+.-]+:' -or $Source -match '^[^\\/:]+@' -or $Source -match '^[\\/]{2}') { return $null }
+    try { $chemin = (Resolve-Path -LiteralPath $Source -ErrorAction Stop).ProviderPath } catch { return $null }
+    if (-not (Test-Path -LiteralPath (Join-Path $chemin 'copier.yml') -PathType Leaf)) { return $null }
+    return $chemin
+}
+
+# Une source locale, toujours : le dépôt donné par -SourceModele, ou le clone qui porte ce testeur.
+$sourceDonnee = Resolve-SourceLocale $sourceTest
+$sourceReel   = if ($sourceDonnee) { $sourceDonnee } else { Resolve-SourceLocale (Split-Path -Parent $ici) }
+$versionReel  = if ($versionTest -and $sourceDonnee) { $versionTest } else { 'HEAD' }
+$texteIndex   = "# Dépôts`n`n| Projet | Type | Chemin |`n|---|---|---|`n| a | code | x |`n"
+$variablesCodexEssai = @('CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED')
+# L'environnement du banc : l'identité des commits d'essai ; aucune marque de session ; la
+# configuration de git remplacée par un fichier d'essai, celle du système écartée, les transports
+# réduits aux dossiers locaux, aucune question posée ; aucun identifiant de gh.
+$envReel = [ordered]@{
+    GIT_AUTHOR_NAME = 'Essai'; GIT_AUTHOR_EMAIL = 'essai@example.com'; GIT_COMMITTER_NAME = 'Essai'; GIT_COMMITTER_EMAIL = 'essai@example.com'
+    CLAUDECODE = $null
+    GIT_CONFIG_GLOBAL = $gitEssai; GIT_CONFIG_NOSYSTEM = '1'; GIT_ALLOW_PROTOCOL = 'file'; GIT_TERMINAL_PROMPT = '0'
+    GH_TOKEN = $null; GITHUB_TOKEN = $null; GH_ENTERPRISE_TOKEN = $null; GITHUB_ENTERPRISE_TOKEN = $null; GH_HOST = $null; GH_CONFIG_DIR = $null
+}
+foreach ($v in $variablesCodexEssai) { $envReel[$v] = $null }
+$envReelAvant = @{}
+foreach ($k in $envReel.Keys) { $envReelAvant[$k] = [Environment]::GetEnvironmentVariable($k, 'Process') }
+$pathAvant = $env:PATH
+
+function Lire-Temoin {
+    # Les appels reçus par le faux gh, un par ligne.
+    if (Test-Path -LiteralPath $temoinGh) { return @([IO.File]::ReadAllLines($temoinGh)) }
+    return @()
+}
+
+function Vider-Temoin {
+    if (Test-Path -LiteralPath $temoinGh) { Remove-Item -LiteralPath $temoinGh -Force }
+}
+
+function Test-RienEcrit {
+    # Ni dossier de code, ni dépôt distant, et l'index tel qu'il était.
+    return (-not (Test-Path -LiteralPath $codeReel)) -and (-not (Test-Path -LiteralPath $distantsReel)) -and
+        ([IO.File]::ReadAllText($indexEssai) -ceq $texteIndex)
+}
+
+# Une pseudo-console (ConPTY) : l'enfant y tient une vraie console, où le testeur tape. C'est
+# l'entrée normale du script, celle d'Edouard, sans fenêtre ni clavier.
+$sourcePseudoConsole = @'
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
+
+public static class PseudoConsoleEssai
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct COORD { public short X; public short Y; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct STARTUPINFO
+    {
+        public int cb; public string lpReserved; public string lpDesktop; public string lpTitle;
+        public int dwX; public int dwY; public int dwXSize; public int dwYSize;
+        public int dwXCountChars; public int dwYCountChars; public int dwFillAttribute; public int dwFlags;
+        public short wShowWindow; public short cbReserved2;
+        public IntPtr lpReserved2; public IntPtr hStdInput; public IntPtr hStdOutput; public IntPtr hStdError;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct STARTUPINFOEX { public STARTUPINFO StartupInfo; public IntPtr lpAttributeList; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct PROCESS_INFORMATION { public IntPtr hProcess; public IntPtr hThread; public int dwProcessId; public int dwThreadId; }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool CreatePipe(out SafeFileHandle hReadPipe, out SafeFileHandle hWritePipe, IntPtr lpPipeAttributes, int nSize);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern int CreatePseudoConsole(COORD size, SafeFileHandle hInput, SafeFileHandle hOutput, uint dwFlags, out IntPtr phPC);
+    [DllImport("kernel32.dll")]
+    static extern void ClosePseudoConsole(IntPtr hPC);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool InitializeProcThreadAttributeList(IntPtr lpAttributeList, int dwAttributeCount, int dwFlags, ref IntPtr lpSize);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool UpdateProcThreadAttribute(IntPtr lpAttributeList, uint dwFlags, IntPtr attribute, IntPtr lpValue, IntPtr cbSize, IntPtr lpPreviousValue, IntPtr lpReturnSize);
+    [DllImport("kernel32.dll")]
+    static extern void DeleteProcThreadAttributeList(IntPtr lpAttributeList);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool CreateProcessW(string lpApplicationName, StringBuilder lpCommandLine, IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles, uint dwCreationFlags, IntPtr lpEnvironment, string lpCurrentDirectory, ref STARTUPINFOEX lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool CloseHandle(IntPtr hObject);
+
+    // Lance `ligne` sous une pseudo-console, y tape `saisie`, attend la fin au plus `delaiMs`.
+    // Rend le code de sortie (-1 : le delai est passe, l'enfant est arrete), et dans `sortie` ce
+    // que la console a affiche.
+    public static int Lancer(string ligne, string saisie, int delaiMs, out string sortie)
+    {
+        SafeFileHandle entreeLue, entreeEcrite, sortieLue, sortieEcrite;
+        if (!CreatePipe(out entreeLue, out entreeEcrite, IntPtr.Zero, 0)) throw new InvalidOperationException("CreatePipe " + Marshal.GetLastWin32Error());
+        if (!CreatePipe(out sortieLue, out sortieEcrite, IntPtr.Zero, 0)) throw new InvalidOperationException("CreatePipe " + Marshal.GetLastWin32Error());
+        IntPtr console;
+        COORD taille = new COORD { X = 500, Y = 60 };
+        int hr = CreatePseudoConsole(taille, entreeLue, sortieEcrite, 0, out console);
+        if (hr != 0) throw new InvalidOperationException("CreatePseudoConsole 0x" + hr.ToString("x"));
+        entreeLue.Dispose();
+        sortieEcrite.Dispose();
+
+        IntPtr tailleListe = IntPtr.Zero;
+        InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref tailleListe);
+        IntPtr liste = Marshal.AllocHGlobal(tailleListe);
+        PROCESS_INFORMATION pi = new PROCESS_INFORMATION();
+        MemoryStream recu = new MemoryStream();
+        FileStream lecteur = new FileStream(sortieLue, FileAccess.Read);
+        Task lecture = Task.Run(() =>
+        {
+            byte[] tampon = new byte[4096];
+            try { int n; while ((n = lecteur.Read(tampon, 0, tampon.Length)) > 0) { lock (recu) { recu.Write(tampon, 0, n); } } }
+            catch (IOException) { }
+            catch (ObjectDisposedException) { }
+        });
+        int code = -1;
+        try
+        {
+            if (!InitializeProcThreadAttributeList(liste, 1, 0, ref tailleListe)) throw new InvalidOperationException("InitializeProcThreadAttributeList " + Marshal.GetLastWin32Error());
+            // PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE
+            if (!UpdateProcThreadAttribute(liste, 0, (IntPtr)0x00020016, console, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero)) throw new InvalidOperationException("UpdateProcThreadAttribute " + Marshal.GetLastWin32Error());
+            STARTUPINFOEX si = new STARTUPINFOEX();
+            si.StartupInfo.cb = Marshal.SizeOf(typeof(STARTUPINFOEX));
+            // STARTF_USESTDHANDLES, les trois poignees nulles : l'enfant prend celles de la
+            // pseudo-console, et non les tubes dont le testeur herite.
+            si.StartupInfo.dwFlags = 0x00000100;
+            si.lpAttributeList = liste;
+            // EXTENDED_STARTUPINFO_PRESENT
+            if (!CreateProcessW(null, new StringBuilder(ligne), IntPtr.Zero, IntPtr.Zero, false, 0x00080000, IntPtr.Zero, null, ref si, out pi)) throw new InvalidOperationException("CreateProcess " + Marshal.GetLastWin32Error());
+            using (FileStream clavier = new FileStream(entreeEcrite, FileAccess.Write))
+            {
+                if (!string.IsNullOrEmpty(saisie))
+                {
+                    byte[] octets = Encoding.UTF8.GetBytes(saisie);
+                    clavier.Write(octets, 0, octets.Length);
+                    clavier.Flush();
+                }
+                if (WaitForSingleObject(pi.hProcess, (uint)delaiMs) != 0) { TerminateProcess(pi.hProcess, 1); WaitForSingleObject(pi.hProcess, 5000); }
+                else { uint lu; if (GetExitCodeProcess(pi.hProcess, out lu)) code = unchecked((int)lu); }
+            }
+        }
+        finally
+        {
+            ClosePseudoConsole(console);
+            lecture.Wait(10000);
+            lecteur.Dispose();
+            if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
+            if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
+            DeleteProcThreadAttributeList(liste);
+            Marshal.FreeHGlobal(liste);
+        }
+        lock (recu) { sortie = Encoding.UTF8.GetString(recu.ToArray()); }
+        return code;
+    }
+}
+'@
+
+function Lancer-SousConsole([string] $Ligne, [string] $Saisie, [int] $DelaiMs) {
+    # `Ligne` sous une pseudo-console, où `Saisie` est tapée. Rend le code de sortie (-1 : l'enfant
+    # attendait encore à la fin du délai) et la sortie, sans ses séquences d'écran.
+    $brut = ''
+    $code = [PseudoConsoleEssai]::Lancer($Ligne, $Saisie, $DelaiMs, [ref] $brut)
+    $net = [regex]::Replace("$brut", "\x1b\][^\x07]*\x07|\x1b\[[0-9;?]*[ -/]*[@-~]", '')
+    return [pscustomobject]@{ Code = $code; Sortie = $net }
+}
+
+function Lancer-Reel([string] $Mode, [string[]] $Arguments, [string] $Pose = '', [string] $Saisie = '', [int] $DelaiMs = 120000) {
+    # Le script dans un PowerShell enfant. Les états où le lancement réel est refusé : « tube »
+    # (l'entrée redirigée, qui porte le nom exact du projet), « noninteractive », « sans-console »
+    # (un processus créé sans console), et « marque » (la variable d'une session, `Pose`, posée).
+    # « console » : sous une pseudo-console, où `Saisie` est tapée. Rend le code de sortie, et la
+    # sortie, où l'appelant ne cherche que ses champs.
+    $base = @('-NoProfile', '-ExecutionPolicy', 'Bypass')
+    $code = $null
+    $ea = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        if ($Pose) { [Environment]::SetEnvironmentVariable($Pose, 'essai', 'Process') }
+        switch ($Mode) {
+            'tube'           { $sortie = 'essai-reel' | & powershell.exe @base -File $script @Arguments 2>&1 | Out-String; $code = $LASTEXITCODE }
+            'noninteractive' { $sortie = & powershell.exe @base -NonInteractive -File $script @Arguments 2>&1 | Out-String; $code = $LASTEXITCODE }
+            'sans-console'   {
+                $info = New-Object System.Diagnostics.ProcessStartInfo
+                $info.FileName = 'powershell.exe'
+                $info.Arguments = (@($base + @('-File', $script) + $Arguments) | ForEach-Object { '"' + $_ + '"' }) -join ' '
+                $info.UseShellExecute = $false
+                $info.CreateNoWindow = $true
+                $info.RedirectStandardOutput = $true
+                $info.RedirectStandardError = $true
+                $enfant = [System.Diagnostics.Process]::Start($info)
+                $erreurs = $enfant.StandardError.ReadToEndAsync()
+                $sortie = $enfant.StandardOutput.ReadToEnd()
+                $enfant.WaitForExit()
+                $sortie += $erreurs.Result
+                $code = $enfant.ExitCode
+            }
+            'console'        {
+                $ligne = 'powershell.exe ' + ((@($base + @('-File', $script) + $Arguments) | ForEach-Object { '"' + $_ + '"' }) -join ' ')
+                $r = Lancer-SousConsole $ligne $Saisie $DelaiMs
+                $sortie = $r.Sortie; $code = $r.Code
+            }
+            default          { $sortie = & powershell.exe @base -File $script @Arguments 2>&1 | Out-String; $code = $LASTEXITCODE }
+        }
+    } finally {
+        if ($Pose) { [Environment]::SetEnvironmentVariable($Pose, $null, 'Process') }
+        $ErrorActionPreference = $ea
+    }
+    return [pscustomobject]@{ Code = $code; Sortie = "$sortie" }
+}
+
+try {
+    New-Item -ItemType Directory -Path $fauxGh -Force | Out-Null
+    [IO.File]::WriteAllText($indexEssai, $texteIndex, [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText($motifsReel, "# liste d'essai`nmotif-temoin-absent`n", [Text.UTF8Encoding]::new($false))
+    # Le faux gh : il note ses arguments, répond « absent » à « repo view » (« présent », tant que
+    # le fichier `depot-existe` est à côté de lui), et, à « repo create », crée un dépôt git nu du
+    # dossier temporaire, dont il fait l'origine du dossier rendu.
+    $corpsFauxGh = @'
+[IO.File]::AppendAllText((Join-Path $PSScriptRoot 'appels'), (($args -join ' ') + "`n"))
+if ($args.Count -ge 2 -and $args[0] -eq 'repo' -and $args[1] -eq 'view') {
+    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'depot-existe')) { exit 0 }
+    exit 1
+}
+if ($args.Count -ge 3 -and $args[0] -eq 'repo' -and $args[1] -eq 'create') {
+    $source = $args[[array]::IndexOf($args, '--source') + 1]
+    $nu = Join-Path $PSScriptRoot ('distants\' + ($args[2] -replace '/', '--') + '.git')
+    & git init --quiet --bare $nu | Out-Null
+    & git -C $source remote add origin $nu | Out-Null
+}
+exit 0
+'@
+    [IO.File]::WriteAllText((Join-Path $fauxGh 'faux-gh.ps1'), $corpsFauxGh, [Text.UTF8Encoding]::new($true))
+    [IO.File]::WriteAllText((Join-Path $fauxGh 'gh.cmd'), "@echo off`r`npowershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%~dp0faux-gh.ps1`" %*`r`nexit /b %errorlevel%`r`n", [Text.ASCIIEncoding]::new())
+    # La configuration de git du banc : une marque, que les vérifications relisent, et la source
+    # du modèle tenue pour sûre quel que soit son propriétaire.
+    $sourceSure = if ($sourceReel) { "[safe]`n`tdirectory = $($sourceReel -replace '\\', '/')`n" } else { '' }
+    [IO.File]::WriteAllText($gitEssai, "[essai]`n`tbanc = oui`n$sourceSure", [Text.UTF8Encoding]::new($false))
+    foreach ($k in $envReel.Keys) { [Environment]::SetEnvironmentVariable($k, $envReel[$k], 'Process') }
+    $env:PATH = "$fauxGh;$pathAvant"
+
+    # -- le banc est isolé, avant tout lancement : la source est un dossier local, gh est le
+    # double, git ne lit que la configuration d'essai et ne parle qu'aux dossiers locaux.
+    foreach ($cas in @('gh:EdouardZemb/modele-projet', 'https://example.invalid/modele.git', 'ssh://example.invalid/modele.git',
+                       'file:///C:/modele', 'git@example.invalid:modele.git', '\\example.invalid\partage\modele', '//example.invalid/partage/modele',
+                       (Join-Path $racineReel 'absent'), $racineReel)) {
+        $resolue = 'non lu'
+        try { $resolue = Resolve-SourceLocale $cas } catch { $resolue = 'une exception' }
+        Verifier "banc : la source « $($cas -replace [regex]::Escape($racineReel), '<essai>') » n'est pas un modèle local : refusée, sans requête" ($null -eq $resolue) "résolue : $resolue"
+    }
+    Verifier 'banc : la source du lancement est un dossier local, qui porte copier.yml' ([bool] $sourceReel -and [IO.Path]::IsPathRooted("$sourceReel") -and (Test-Path -LiteralPath (Join-Path "$sourceReel" 'copier.yml') -PathType Leaf)) ''
+    $ghResolu = @(Get-Command gh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1)
+    $ghEstLeDouble = ($ghResolu.Count -eq 1 -and "$($ghResolu[0].Source)" -ieq (Join-Path $fauxGh 'gh.cmd'))
+    Verifier 'banc : le gh que le PATH résout est le double' $ghEstLeDouble ''
+    $ea = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        $portees = @(& git config --list --show-scope 2>$null)
+        $marqueGit = "$(& git config --global --get essai.banc 2>$null)".Trim()
+        $refusTransport = (& git ls-remote 'https://example.invalid/modele.git' 2>&1 | Out-String)
+        $codeTransport = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $ea }
+    $duSysteme = @($portees | Where-Object { "$_" -match '^system\s' })
+    $globales  = @($portees | Where-Object { "$_" -match '^global\s' })
+    $attenduesGlobales = if ($sourceSure) { 2 } else { 1 }
+    Verifier 'banc : git ne lit que la configuration d''essai (ni celle du poste, ni celle du système)' ($marqueGit -ceq 'oui' -and $duSysteme.Count -eq 0 -and $globales.Count -eq $attenduesGlobales) "marque : $marqueGit ; du système : $($duSysteme.Count) ; globales : $($globales.Count)"
+    Verifier 'banc : git refuse un transport hors des dossiers locaux, avant toute requête' ($codeTransport -ne 0 -and $refusTransport -match "'https'") "code : $codeTransport"
+    $bancIsole = [bool] $sourceReel -and $ghEstLeDouble -and $marqueGit -ceq 'oui' -and $duSysteme.Count -eq 0 -and $codeTransport -ne 0
+    if (-not $bancIsole) { throw 'le banc du lancement réel n''est pas isolé : rien n''est lancé.' }
+
+    $argsReel = @('-Nom', 'essai-reel', '-Description', 'Essai du lancement', '-Version', $versionReel, '-SourceModele', $sourceReel,
+                  '-RacineCode', $codeReel, '-Index', $indexEssai, '-Motifs', $motifsReel)
+    $etatsRefuses = @(
+        @{ Mode = 'tube';           Pose = '';                Nom = "l'entrée redirigée, le nom exact dans le tube"; Attendu = 'redirig' },
+        @{ Mode = 'noninteractive'; Pose = '';                Nom = '-NonInteractive';                              Attendu = '-NonInteractive' },
+        @{ Mode = 'sans-console';   Pose = '';                Nom = 'sans console';                                 Attendu = 'demande une console' },
+        @{ Mode = 'marque';         Pose = 'CLAUDECODE';      Nom = 'CLAUDECODE posé';                              Attendu = 'Claude Code' },
+        @{ Mode = 'marque';         Pose = 'CODEX_THREAD_ID'; Nom = 'CODEX_THREAD_ID posé';                         Attendu = 'Codex (CODEX_THREAD_ID)' })
+
+    # -- à blanc, dans chacun de ces états : le script passe, et ne fait que lire. Ces lancements
+    # établissent aussi que le faux gh note ses appels : sans cela, un témoin vide ne prouverait rien.
+    foreach ($cas in $etatsRefuses) {
+        Vider-Temoin
+        $r = Lancer-Reel $cas.Mode ($argsReel + '-ABlanc') $cas.Pose
+        $sortie = $r.Sortie
+        $appels = @(Lire-Temoin)
+        $autres = @($appels | Where-Object { $_ -ne 'auth status' -and $_ -ne 'repo view EdouardZemb/essai-reel' })
+        $champs = "code : $($r.Code) ; terminé : $($sortie -match 'A blanc termin') ; étapes : $($sortie -match '\[1/\d+\]') ; appels : $($appels.Count), dont autres que des lectures : $($autres.Count) ; rien d'écrit : $(Test-RienEcrit)"
+        Verifier "à blanc, $($cas.Nom) : le script passe (code 0), ne fait que lire, et rien n'est créé" ($r.Code -eq 0 -and $sortie -match 'A blanc termin' -and $sortie -match '\[1/\d+\]' -and $appels.Count -eq 2 -and $autres.Count -eq 0 -and (Test-RienEcrit)) $champs
+    }
+
+    # -- à blanc, un préalable en échec (le dépôt existe déjà, dit le faux gh) : l'échec d'une
+    # étape sort par 1, par l'entrée normale du script, et le dit.
+    Vider-Temoin
+    $marqueExiste = Join-Path $fauxGh 'depot-existe'
+    [IO.File]::WriteAllText($marqueExiste, '')
+    try { $r = Lancer-Reel 'tube' ($argsReel + '-ABlanc') } finally { Remove-Item -LiteralPath $marqueExiste -Force }
+    $sortie = $r.Sortie
+    $appels = @(Lire-Temoin)
+    $champs = "code : $($r.Code) ; échec dit : $($sortie -match 'ECHEC') ; terminé : $($sortie -match 'A blanc termin') ; appels : $($appels.Count) ; rien d'écrit : $(Test-RienEcrit)"
+    Verifier 'à blanc, un préalable en échec (le dépôt existe déjà) : le script sort par 1, le dit, et rien n''est créé' ($r.Code -eq 1 -and $sortie -match 'ECHEC' -and $sortie -notmatch 'A blanc termin' -and $appels.Count -eq 2 -and (Test-RienEcrit)) $champs
+
+    # -- le lancement réel, dans chacun de ces états, et sous chaque marque de Codex, seule : un
+    # refus (code 1) avant toute étape.
+    $autresMarques = @($variablesCodexEssai | Where-Object { $_ -ne 'CODEX_THREAD_ID' } |
+        ForEach-Object { @{ Mode = 'marque'; Pose = $_; Nom = "$_ posé"; Attendu = "Codex ($_)" } })
+    foreach ($cas in @($etatsRefuses + $autresMarques)) {
+        Vider-Temoin
+        $r = Lancer-Reel $cas.Mode $argsReel $cas.Pose
+        $sortie = $r.Sortie
+        $plat = $sortie -replace '\s+', ' '
+        $appels = @(Lire-Temoin)
+        $champs = "code : $($r.Code) ; refus : $($plat -match 'Refus') ; motif attendu : $($plat.Contains($cas.Attendu)) ; aucune étape : $($sortie -notmatch '\[1/\d+\]') ; appels : $($appels.Count) ; rien d'écrit : $(Test-RienEcrit)"
+        Verifier "lancement réel, $($cas.Nom) : refus (code 1) avant toute étape, aucun appel à gh, rien d'écrit" ($r.Code -eq 1 -and $plat -match 'Refus' -and $plat.Contains($cas.Attendu) -and $sortie -notmatch '\[1/\d+\]' -and $appels.Count -eq 0 -and (Test-RienEcrit)) $champs
+    }
+
+    # -- un argument du projet n'est pas une option de PowerShell : une description qui commence
+    # comme -NonInteractive ne fait pas dire au refus que l'option est posée.
+    $argsDescription = @($argsReel)
+    $argsDescription[[array]::IndexOf($argsDescription, '-Description') + 1] = '/noninteractive-documentation'
+    Vider-Temoin
+    $r = Lancer-Reel 'tube' $argsDescription
+    $plat = $r.Sortie -replace '\s+', ' '
+    Verifier 'lancement réel, une description « /noninteractive-documentation » : le refus ne nomme que l''entrée redirigée' ($r.Code -eq 1 -and $plat.Contains('redirig') -and -not $plat.Contains('-NonInteractive') -and @(Lire-Temoin).Count -eq 0 -and (Test-RienEcrit)) "code : $($r.Code) ; redirigée : $($plat.Contains('redirig')) ; -NonInteractive : $($plat.Contains('-NonInteractive'))"
+
+    # -- la confirmation, ses lectures du processus : chaque marque est lue, seule, par le lecteur
+    # réel de l'environnement ; -NonInteractive ne se lit que parmi les options de l'hôte.
+    . $script -Nom 'essai-reel' -Description 'Essai du lancement' -Version $versionReel -SourceModele $sourceReel -RacineCode $codeReel -Index $indexEssai -Motifs $motifsReel
+    foreach ($marque in @('CLAUDECODE') + $variablesCodexEssai) {
+        $etatLu = $null; $erreurEtat = $null
+        try {
+            [Environment]::SetEnvironmentVariable($marque, 'essai', 'Process')
+            $etatLu = Get-EtatLancement
+        } catch { $erreurEtat = $_.Exception.Message } finally {
+            [Environment]::SetEnvironmentVariable($marque, $null, 'Process')
+        }
+        $attenduClaude = ($marque -ceq 'CLAUDECODE')
+        $attenduCodex  = if ($attenduClaude) { '' } else { $marque }
+        Verifier "Get-EtatLancement lit $marque, seule, dans le processus" ($etatLu -and [bool] $etatLu.Claude -eq $attenduClaude -and (@($etatLu.Codex) -join ',') -ceq $attenduCodex) "$erreurEtat"
+    }
+    $etatSain = $null; $erreurEtat = $null
+    try { $etatSain = Get-EtatLancement } catch { $erreurEtat = $_.Exception.Message }
+    Verifier 'Get-EtatLancement : sans ces variables, ni Claude Code ni Codex' ($etatSain -and -not $etatSain.Claude -and @($etatSain.Codex).Count -eq 0) "$erreurEtat"
+
+    foreach ($cas in @(
+            # l'option, entière ou abrégée (« noni » au plus court), par un tiret ou une barre
+            @{ Ligne = @('-NonInteractive', '-File', 'x.ps1');                              Attendu = $true },
+            @{ Ligne = @('-NoProfile', '-noni', '-File', 'x.ps1');                          Attendu = $true },
+            @{ Ligne = @('-NONI', '-Command', 'x');                                         Attendu = $true },
+            @{ Ligne = @('/NonInteractive', '-File', 'x.ps1');                              Attendu = $true },
+            @{ Ligne = @('-nonint', 'x.ps1');                                               Attendu = $true },
+            @{ Ligne = @('-NoProfile', '-NonInteractive');                                  Attendu = $true },
+            # derrière la valeur d'une option qui en prend une, entière ou abrégée
+            @{ Ligne = @('-ExecutionPolicy', 'Bypass', '-noni', '-File', 'x.ps1');          Attendu = $true },
+            @{ Ligne = @('-ex', 'Bypass', '-noni', '-File', 'x.ps1');                       Attendu = $true },
+            @{ Ligne = @('-ep', 'Bypass', '-noni', '-File', 'x.ps1');                       Attendu = $true },
+            @{ Ligne = @('-WindowStyle', 'Hidden', '-noni', '-File', 'x.ps1');              Attendu = $true },
+            @{ Ligne = @('-w', 'Hidden', '-noni', '-File', 'x.ps1');                        Attendu = $true },
+            @{ Ligne = @('-Version', '5.1', '-noni', '-File', 'x.ps1');                     Attendu = $true },
+            @{ Ligne = @('-v', '5.1', '-noni', '-File', 'x.ps1');                           Attendu = $true },
+            @{ Ligne = @('-PSConsoleFile', 'c.psc1', '-noni', '-File', 'x.ps1');            Attendu = $true },
+            @{ Ligne = @('-psc', 'c.psc1', '-noni', '-File', 'x.ps1');                      Attendu = $true },
+            @{ Ligne = @('-InputFormat', 'Text', '-noni', '-File', 'x.ps1');                Attendu = $true },
+            @{ Ligne = @('-i', 'Text', '-noni', '-File', 'x.ps1');                          Attendu = $true },
+            @{ Ligne = @('-if', 'Text', '-noni', '-File', 'x.ps1');                         Attendu = $true },
+            @{ Ligne = @('-OutputFormat', 'Text', '-noni', '-File', 'x.ps1');               Attendu = $true },
+            @{ Ligne = @('-o', 'Text', '-noni', '-File', 'x.ps1');                          Attendu = $true },
+            @{ Ligne = @('-of', 'Text', '-noni', '-File', 'x.ps1');                         Attendu = $true },
+            @{ Ligne = @('-ConfigurationName', 'c', '-noni', '-File', 'x.ps1');             Attendu = $true },
+            @{ Ligne = @('-config', 'c', '-noni', '-File', 'x.ps1');                        Attendu = $true },
+            @{ Ligne = @('-EncodedArguments', 'eA==', '-noni', '-File', 'x.ps1');           Attendu = $true },
+            @{ Ligne = @('-encodeda', 'eA==', '-noni', '-File', 'x.ps1');                   Attendu = $true },
+            @{ Ligne = @('-ea', 'eA==', '-noni', '-File', 'x.ps1');                         Attendu = $true },
+            # la valeur d'une option n'est pas une option
+            @{ Ligne = @('-WindowStyle', '-noni', '-File', 'x.ps1');                        Attendu = $false },
+            # ni trop court, ni un autre mot
+            @{ Ligne = @('-non', '-File', 'x.ps1');                                         Attendu = $false },
+            @{ Ligne = @('-nonix', '-File', 'x.ps1');                                       Attendu = $false },
+            @{ Ligne = @('-NoProfile', '-NoLogo', '-File', 'x.ps1');                        Attendu = $false },
+            @{ Ligne = @();                                                                 Attendu = $false },
+            # ce qui suit le script ou la commande est à eux, sous chaque forme de l'option
+            @{ Ligne = @('-File', 'x.ps1', '-NonInteractive');                              Attendu = $false },
+            @{ Ligne = @('-f', 'x.ps1', '-noni');                                           Attendu = $false },
+            @{ Ligne = @('-File', 'x.ps1', '-Description', '/noninteractive-documentation'); Attendu = $false },
+            @{ Ligne = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'x.ps1', '-Description', '-noninteractive'); Attendu = $false },
+            @{ Ligne = @('-Command', 'x', '-noni');                                         Attendu = $false },
+            @{ Ligne = @('-c', 'x', '-noni');                                               Attendu = $false },
+            @{ Ligne = @('-EncodedCommand', 'eA==', '-noni');                               Attendu = $false },
+            @{ Ligne = @('-e', 'eA==', '-noni');                                            Attendu = $false },
+            @{ Ligne = @('-ec', 'eA==', '-noni');                                           Attendu = $false },
+            @{ Ligne = @('-enc', 'eA==', '-noni');                                          Attendu = $false },
+            # même quand le script ou la commande commencent comme une option
+            @{ Ligne = @('-File', '/x.ps1', '-NonInteractive');                             Attendu = $false },
+            @{ Ligne = @('-Command', '-noninteractive');                                    Attendu = $false },
+            @{ Ligne = @('-e', '/noninteractive');                                          Attendu = $false },
+            @{ Ligne = @('-ec', '/noninteractive');                                         Attendu = $false },
+            # un premier mot sans tiret est déjà la commande
+            @{ Ligne = @('x.ps1', '-noni');                                                 Attendu = $false },
+            @{ Ligne = @('-NoProfile', 'x.ps1', '/noninteractive');                         Attendu = $false })) {
+        $lu = $null; $erreurLigne = $null
+        try { $lu = Test-HoteNonInteractif -Arguments $cas.Ligne } catch { $erreurLigne = $_.Exception.Message }
+        Verifier "options de l'hôte « $($cas.Ligne -join ' ') » : -NonInteractive $(if ($cas.Attendu) { 'lu' } else { 'absent' })" ($lu -is [bool] -and $lu -eq $cas.Attendu) "lu : $lu ; $erreurLigne"
+    }
+
+    # -- la confirmation, ses lectures du processus remplacées : chaque état refuse à lui seul, et
+    # le nom retapé doit être celui du projet, à la lettre.
+    $consoleTenue = @{ Claude = $false; Codex = @(); Interactif = $true; NonInteractive = $false; Redirigee = $false }
+    $script:etatEssai = $null; $script:retapeEssai = $null; $script:lecturesEssai = 0; $script:lectureEchoue = $false
+    function Get-EtatLancement { return $script:etatEssai }
+    function Read-NomRetape {
+        param([string] $Invite)
+        $script:lecturesEssai++
+        if ($script:lectureEchoue) { throw 'lecture impossible' }
+        return $script:retapeEssai
+    }
+    foreach ($cas in @(
+            @{ Nom = 'une session non interactive (sans console)'; Etat = @{ Interactif = $false };          Retape = 'essai-reel';   Attendu = 'demande une console'; Lectures = 0 },
+            @{ Nom = "l'entrée redirigée";                         Etat = @{ Redirigee = $true };            Retape = 'essai-reel';   Attendu = 'redirig';             Lectures = 0 },
+            @{ Nom = '-NonInteractive';                            Etat = @{ NonInteractive = $true };       Retape = 'essai-reel';   Attendu = '-NonInteractive';     Lectures = 0 },
+            @{ Nom = 'CLAUDECODE posé';                            Etat = @{ Claude = $true };               Retape = 'essai-reel';   Attendu = 'Claude Code';         Lectures = 0 },
+            @{ Nom = 'une variable de Codex posée';                Etat = @{ Codex = @('CODEX_THREAD_ID') }; Retape = 'essai-reel';   Attendu = 'Codex';               Lectures = 0 },
+            @{ Nom = 'le nom retapé différent';                    Etat = @{};                               Retape = 'essai-reelle'; Attendu = 'nom retapé';          Lectures = 1 },
+            @{ Nom = 'le nom retapé à la casse près';              Etat = @{};                               Retape = 'Essai-Reel';   Attendu = 'nom retapé';          Lectures = 1 },
+            @{ Nom = 'le nom retapé suivi d''un blanc';            Etat = @{};                               Retape = 'essai-reel ';  Attendu = 'nom retapé';          Lectures = 1 },
+            @{ Nom = 'rien de retapé';                             Etat = @{};                               Retape = '';             Attendu = 'nom retapé';          Lectures = 1 },
+            @{ Nom = 'la lecture de la console échoue';            Etat = @{};                               Retape = 'essai-reel';   Attendu = 'console';             Lectures = 1; Echoue = $true })) {
+        $script:etatEssai = $consoleTenue.Clone()
+        foreach ($k in $cas.Etat.Keys) { $script:etatEssai[$k] = $cas.Etat[$k] }
+        $script:retapeEssai = $cas.Retape; $script:lecturesEssai = 0; $script:lectureEchoue = [bool] $cas.Echoue
+        $refus = $null; $erreurRefus = $null
+        try { $refus = Get-RefusLancementReel -Nom 'essai-reel' } catch { $erreurRefus = $_.Exception.Message }
+        Verifier "confirmation, $($cas.Nom) : refus" ($refus -and "$refus".Contains($cas.Attendu) -and $script:lecturesEssai -eq $cas.Lectures) "refus : $refus ; lectures : $($script:lecturesEssai) ; $erreurRefus"
+    }
+
+    # -- par l'entrée normale du script, une console tenue : le testeur tape dans une
+    # pseudo-console, comme Edouard dans sa fenêtre. Là où la session du testeur ne peut pas tenir
+    # de console (pas de pseudo-console, ou une session non interactive), le parcours positif passe
+    # par les fonctions du script, et le testeur le dit.
+    $parConsole = $false
+    try {
+        Add-Type -TypeDefinition $sourcePseudoConsole -Language CSharp
+        $sonde = Lancer-SousConsole 'powershell.exe -NoProfile -Command "if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) { exit 42 } exit 43"' '' 60000
+        $parConsole = ($sonde.Code -eq 42)
+    } catch { $parConsole = $false }
+    $codesReel = @(); $echecsReel = ''; $erreurReel = $null
+    if ($parConsole) {
+        Write-Host '  entrée normale : pseudo-console tenue' -ForegroundColor Yellow
+
+        # à blanc, rien n'est tapé : le script finit sans attendre. Il ne lit donc jamais le nom.
+        Vider-Temoin
+        $r = Lancer-Reel 'console' ($argsReel + '-ABlanc')
+        $appels = @(Lire-Temoin)
+        $autres = @($appels | Where-Object { $_ -ne 'auth status' -and $_ -ne 'repo view EdouardZemb/essai-reel' })
+        Verifier 'à blanc, une console où rien n''est tapé : le script finit (code 0) sans lire le nom, et ne fait que lire' ($r.Code -eq 0 -and $r.Sortie -match 'A blanc termin' -and $r.Sortie -notmatch 'retaper le nom' -and $appels.Count -eq 2 -and $autres.Count -eq 0 -and (Test-RienEcrit)) "code : $($r.Code) ; terminé : $($r.Sortie -match 'A blanc termin') ; appels : $($appels.Count) ; rien d'écrit : $(Test-RienEcrit)"
+
+        # le mauvais nom, tapé : la console est acceptée, le nom est lu, et le refus tombe avant
+        # toute étape. Le premier cas porte aussi la description qui commence comme l'option.
+        foreach ($cas in @(
+                @{ Nom = 'un autre nom, et une description « /noninteractive-documentation »'; Saisie = "essai-reelle`r"; Args = $argsDescription },
+                @{ Nom = 'le nom à la casse près';                                             Saisie = "Essai-Reel`r";   Args = $argsReel },
+                @{ Nom = 'le nom suivi d''un blanc';                                           Saisie = "essai-reel `r";  Args = $argsReel },
+                @{ Nom = 'rien, puis Entrée';                                                  Saisie = "`r";             Args = $argsReel })) {
+            Vider-Temoin
+            $r = Lancer-Reel 'console' $cas.Args '' $cas.Saisie
+            $plat = $r.Sortie -replace '\s+', ' '
+            $appels = @(Lire-Temoin)
+            $champs = "code : $($r.Code) ; question posée : $($plat -match 'retaper le nom') ; refus du nom : $($plat -match 'nom retap') ; aucune étape : $($r.Sortie -notmatch '\[1/\d+\]') ; appels : $($appels.Count) ; rien d'écrit : $(Test-RienEcrit)"
+            Verifier "lancement réel, une console, $($cas.Nom) : refus (code 1) après la question, avant toute étape" ($r.Code -eq 1 -and $plat -match 'retaper le nom' -and $plat -match 'nom retap' -and $r.Sortie -notmatch '\[1/\d+\]' -and $appels.Count -eq 0 -and (Test-RienEcrit)) $champs
+        }
+
+        # le nom exact, tapé : la confirmation passe, et les étapes partent, toutes, contre le faux gh.
+        Vider-Temoin
+        $r = Lancer-Reel 'console' $argsReel '' "essai-reel`r" 900000
+        $plat = $r.Sortie -replace '\s+', ' '
+        $codesReel = @($r.Code)
+        $echecsReel = if ($plat -match 'ECHEC . l..tape \d+') { $Matches[0] } else { '' }
+        Verifier 'lancement réel, une console et le nom exact : la question est posée, et le script finit par « Projet créé » (code 0)' ($r.Code -eq 0 -and $plat -match 'retaper le nom' -and $plat -match 'Projet cr') "code : $($r.Code) ; question posée : $($plat -match 'retaper le nom') ; $echecsReel"
+    } else {
+        Write-Host '  entrée normale : repli sans pseudo-console (les fonctions du script, lectures remplacées)' -ForegroundColor Yellow
+        $script:etatEssai = $consoleTenue.Clone(); $script:retapeEssai = 'essai-reel'; $script:lecturesEssai = 0; $script:lectureEchoue = $false
+        $refus = 'non lu'
+        Vider-Temoin
+        try {
+            $refus = Get-RefusLancementReel -Nom $Nom
+            if ($null -eq $refus) {
+                Assert-Parametres
+                $etapesReel = @(Get-Etapes)
+                $flux = @(Invoke-Etapes -Etapes $etapesReel 6>&1)
+                $codesReel = @($flux | Where-Object { $_ -is [int] })
+                # De la sortie, la seule ligne « ECHEC à l'étape … », qui nomme l'étape : jamais la suite.
+                $echecsReel = (@($flux | Where-Object { $_ -isnot [int] } | ForEach-Object { "$_" } | Where-Object { $_ -match '^ECHEC ' }) -join ' / ')
+            }
+        } catch { $erreurReel = 'une exception hors des étapes' }
+        Verifier 'lancement réel, une console et le nom exact : la confirmation passe, après une lecture' ($null -eq $refus -and $script:lecturesEssai -eq 1) "refus : $refus ; lectures : $($script:lecturesEssai)"
+    }
+    Verifier 'lancement réel : toutes les étapes passent' ($codesReel.Count -eq 1 -and $codesReel[0] -eq 0 -and -not $erreurReel) "codes : $($codesReel -join ',') ; $echecsReel ; $erreurReel"
+    $appels = @(Lire-Temoin)
+    $depotReel = 'EdouardZemb/essai-reel'
+    $attendus = @('auth status', "repo view $depotReel", "repo create $depotReel --public ", "repo edit $depotReel --enable-squash-merge ",
+                  "api -X PATCH repos/$depotReel -f squash_merge_commit_title=PR_TITLE ", "secret set MOTIFS_INTERDITS --repo $depotReel",
+                  "secret set MOTIFS_INTERDITS --repo $depotReel --app dependabot", "api -X POST repos/$depotReel/rulesets --input ")
+    $ordre = ($appels.Count -eq $attendus.Count)
+    for ($n = 0; $ordre -and $n -lt $attendus.Count; $n++) {
+        # Les deux poses du secret : la ligne entière ; les autres : leur début.
+        $ordre = if ($attendus[$n].EndsWith(' ') ) { $appels[$n].StartsWith($attendus[$n], [StringComparison]::Ordinal) } else { $appels[$n] -ceq $attendus[$n] }
+    }
+    $debuts = (@($appels | ForEach-Object { (($_ -split ' ') | Select-Object -First 2) -join ' ' }) -join ' / ')
+    Verifier 'lancement réel : le témoin du faux gh montre les étapes GitHub, dans l''ordre' $ordre $debuts
+    Verifier 'lancement réel : le témoin ne porte pas la liste privée (le faux gh ne lit pas son entrée)' (-not (($appels -join "`n").Contains('motif-temoin-absent'))) ''
+    $nuReel = Join-Path $distantsReel 'EdouardZemb--essai-reel.git'
+    $teteLocale = ''; $teteDistante = ''
+    if ((Test-Path -LiteralPath $nuReel) -and (Test-Path -LiteralPath (Join-Path $script:Chemin '.git'))) {
+        $teteLocale   = "$(& git -C $script:Chemin rev-parse HEAD)".Trim()
+        $teteDistante = "$(& git -C $nuReel rev-parse refs/heads/main)".Trim()
+    }
+    Verifier 'lancement réel : le premier envoi arrive dans le dépôt distant local' ($teteLocale -match '^[0-9a-f]{40}$' -and $teteLocale -ceq $teteDistante) "locale : $teteLocale ; distante : $teteDistante"
+    Verifier 'lancement réel : le dossier .worktrees et la ligne d''index sont là' ((Test-Path -LiteralPath "$script:Chemin.worktrees") -and ([IO.File]::ReadAllText($indexEssai)).Contains('| essai-reel |')) ''
+} catch {
+    # Le banc n'a pas pu tourner : un échec, qui dit où, jamais la sortie d'une commande.
+    $ou = if ("$($_.Exception.Message)" -like 'le banc *') { "$($_.Exception.Message)" } else { "une exception, ligne $($_.InvocationInfo.ScriptLineNumber)" }
+    Verifier 'lancement réel : le banc tourne jusqu''au bout' $false $ou
+} finally {
+    $env:PATH = $pathAvant
+    foreach ($k in $envReelAvant.Keys) { [Environment]::SetEnvironmentVariable($k, $envReelAvant[$k], 'Process') }
+    if (Test-Path -LiteralPath $racineReel) { Remove-Item -LiteralPath $racineReel -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 Write-Host ''
 Write-Host "$reussis réussis, $echecs échecs" -ForegroundColor $(if ($echecs -eq 0) { 'Green' } else { 'Red' })
 if ($echecs -gt 0) { exit 1 }

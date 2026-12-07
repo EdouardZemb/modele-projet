@@ -32,7 +32,7 @@ fusion). « La tête » est le commit `HEAD` du clone, extrait comme une autre v
 - La règle : les contrôles requis de la branche par défaut (`rules/branches/<branche>`), contre
   ceux du fichier géré `ruleset-main.json` de la tête. Un contrôle géré absent est à lire ; un
   contrôle propre au projet, une information ; un dépôt privé sans règle dit « aucune règle ».
-- Les fichiers gérés : ceux des dossiers exclus des formateurs (`methode.md`), que le modèle change
+- Les fichiers gérés : ceux des chemins exclus des formateurs (`methode.md`), que le modèle change
   entre la version du projet (ou `--depuis`, pour tous) et la tête. Les semés (`_skip_if_exists`
   du `copier.yml` de la tête) et `.claude/settings.json` sont écartés. Un segment de chemin
   `{% if <réponse> == '<valeur>' %}<nom>{% endif %}`, `!=`, ou `{% if <réponse> %}`, s'évalue avec
@@ -116,9 +116,12 @@ REGLE = "template/.github/{% if cible != 'donnees' %}modele{% endif %}/ruleset-m
 # Les dossiers gérés exclus des formateurs (`methode.md`, « Les fichiers gérés par le modèle »).
 GERES = (".githooks/", "scripts/modele/", "docs/modele/", ".github/modele/")
 GERES += (".claude/skills/consigner/",)
+# Les fichiers gérés hors de ces dossiers, exclus eux aussi des formateurs : le hook de Codex, dans
+# un dossier `.codex/` dont le reste est au projet.
+GERES_FICHIERS = (".codex/hooks.json",)
 MIXTE = ".claude/settings.json"
 LIMITES = (
-    "fichiers gérés : seuls les dossiers exclus des formateurs (methode.md) sont comparés, pas le "
+    "fichiers gérés : seuls les chemins exclus des formateurs (methode.md) sont comparés, pas le "
     "gabarit de PR ni les autres fichiers gérés hors d'eux"
 )
 VERSION_ABSENTE = "version absente du clone, lancer git fetch --tags"
@@ -257,7 +260,11 @@ def _rendre(chemin: str, reponses: dict[str, str]) -> tuple[str | None, bool]:
 
 
 def _gere(chemin: str) -> bool:
-    return chemin.startswith(GERES) or _WORKFLOW_GERE.fullmatch(chemin) is not None
+    return (
+        chemin.startswith(GERES)
+        or chemin in GERES_FICHIERS
+        or _WORKFLOW_GERE.fullmatch(chemin) is not None
+    )
 
 
 def _git(clone: Path, *args: str) -> subprocess.CompletedProcess:
