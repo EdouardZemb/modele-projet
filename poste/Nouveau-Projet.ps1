@@ -792,6 +792,33 @@ function Get-Etapes {
 # version 0.172.0) : la marque d'une session de Codex, comme CLAUDECODE celle de Claude Code.
 $VariablesCodex = @('CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_TOOL_CALL_ID', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED')
 
+function Test-HoteNonInteractif {
+    # Vrai si la ligne de commande de PowerShell porte -NonInteractive, entière ou abrégée (« noni »
+    # au plus court), parmi les options de l'hôte. La lecture s'arrête au script ou à la commande
+    # (-File, -Command, -EncodedCommand, ou le premier mot sans tiret) : ce qui suit est à eux, et
+    # un argument du projet (-Description '/noninteractive…') n'est pas une option de PowerShell.
+    # La valeur d'une option qui en prend une n'en est pas une non plus.
+    param([string[]] $Arguments)   # la ligne de commande, sans le nom du programme
+    $abrege = {
+        param([string] $cle, [string] $nom, [int] $minimum)
+        return ($cle.Length -ge $minimum -and $nom.StartsWith($cle, [StringComparison]::Ordinal))
+    }
+    # Ce qui ouvre le script ou la commande, et les options à valeur, avec leur plus courte forme.
+    $ouvrent = @(@('file', 1), @('command', 1), @('encodedcommand', 1))
+    $aValeur = @(@('executionpolicy', 2), @('windowstyle', 1), @('version', 1), @('psconsolefile', 3), @('inputformat', 1),
+                 @('outputformat', 1), @('configurationname', 6), @('encodedarguments', 8))
+    $liste = @($Arguments)
+    for ($i = 0; $i -lt $liste.Count; $i++) {
+        $mot = "$($liste[$i])"
+        if ($mot -notmatch '^[-/]') { return $false }
+        $cle = $mot.Substring(1).ToLowerInvariant()
+        if (& $abrege $cle 'noninteractive' 4) { return $true }
+        if ($cle -ceq 'ec' -or @($ouvrent | Where-Object { & $abrege $cle $_[0] $_[1] }).Count) { return $false }
+        if ($cle -cin @('ep', 'if', 'of', 'ea') -or @($aValeur | Where-Object { & $abrege $cle $_[0] $_[1] }).Count) { $i++ }
+    }
+    return $false
+}
+
 function Get-EtatLancement {
     # Ce que la confirmation du lancement réel lit du processus, et rien d'autre : la marque d'une
     # session (Claude Code, Codex), et s'il tient une console. Sans console, ou si la question ne se
@@ -802,8 +829,8 @@ function Get-EtatLancement {
         Claude         = [bool] [Environment]::GetEnvironmentVariable('CLAUDECODE', 'Process')
         Codex          = @($VariablesCodex | Where-Object { [Environment]::GetEnvironmentVariable($_, 'Process') })
         Interactif     = [bool] [Environment]::UserInteractive
-        # -NonInteractive et ses abréviations (-NonI, -noni), sur la ligne de commande de PowerShell.
-        NonInteractive = [bool] @([Environment]::GetCommandLineArgs() | Where-Object { $_ -match '^[-/]noni' }).Count
+        # -NonInteractive, parmi les options de PowerShell : le premier argument est le programme.
+        NonInteractive = [bool] (Test-HoteNonInteractif -Arguments @([Environment]::GetCommandLineArgs() | Select-Object -Skip 1))
         Redirigee      = $redirigee
     }
 }

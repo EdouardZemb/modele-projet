@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+import warnings
 
 import jinja2
 import pytest
@@ -47,6 +48,17 @@ def test_le_script_du_poste_passe_ses_tests():
     # testeur qui ne vérifierait rien ne passe pas.
     assert "Mode -SansPoste" in sortie, sortie
     assert re.search(r"(?<![0-9])[1-9][0-9]* r.ussis, 0 .checs", sortie), sortie
+    # Le lancement réel passe par l'entrée normale du script, sous une pseudo-console, ou, là où
+    # la session ne peut pas en tenir une, par ses fonctions : le testeur dit lequel, et le repli
+    # s'annonce par un avertissement, puisque personne ne lit la sortie d'un test qui passe.
+    console, repli = "pseudo-console tenue", "repli sans pseudo-console"
+    assert (console in sortie) != (repli in sortie), sortie
+    if repli in sortie:
+        warnings.warn(
+            "le testeur du poste a pris le repli sans pseudo-console : l'entrée normale du "
+            "lancement réel n'a pas été éprouvée ici",
+            stacklevel=1,
+        )
 
 
 @pytest.mark.parametrize("nom", SCRIPTS)
