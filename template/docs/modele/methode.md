@@ -382,44 +382,78 @@ prépare (`git tag` en local est permis), mais ne les envoie pas et n'écrit auc
 
 **Créer un dépôt et changer de compte sont à Edouard**, dans les deux modes. Une session travaille
 sous le compte que `gh` porte, dans les dépôts qui existent. Le garde refuse `gh repo` hors `view`,
-`list` et `clone`, et l'écriture d'un dépôt par l'API ; il refuse `gh auth` hors `status`, et toute
-commande qui pose `GH_TOKEN`, `GITHUB_TOKEN`, `GH_CONFIG_DIR` ou `GH_HOST`, devant une commande ou
-par `export`, `setx`, `Set-Item` et leurs pareils. C'est une recherche dans le texte : nommer une de
-ces variables sans la poser (`grep GH_TOKEN`) passe, et un nom construit par morceaux lui échappe.
-Le garde ne retire aucun droit sur GitHub : il refuse des commandes, dans les outils où il est
-branché.
+`list` et `clone`, et l'écriture d'un dépôt par l'API. Une requête GraphQL qu'il ne peut pas lire
+(un corps venu d'un fichier, par `--input` ou `@fichier`, ou d'une variable du shell) est refusée
+dans les deux modes : elle peut créer un dépôt comme fusionner. Elle s'écrit en clair, par
+`-f query=…`, ses valeurs par `-F nom=valeur`. Le garde refuse `gh auth` hors `status`, et toute
+commande qui pose `GH_TOKEN`, `GITHUB_TOKEN`, `GH_CONFIG_DIR` ou `GH_HOST` : devant une commande,
+par `export`, `set`, `setx` et leurs pareils, ou sur le lecteur `env:` de PowerShell
+(`$env:GH_TOKEN = …`, `Set-Item`). C'est une recherche dans le texte, à la place où une commande
+pose une variable : la nommer ailleurs (`grep GH_TOKEN`, `echo GH_HOST=x`, le message d'un commit)
+passe. Lui échappent un nom construit par morceaux, et une variable posée derrière un programme
+qu'il ne relit pas (`find -exec`). Le garde ne retire aucun droit sur GitHub : il refuse des
+commandes, dans les outils où il est branché.
 
 **Le garde dans Codex.** `.codex/hooks.json`, géré, branche le même garde dans Codex (hook
 `PreToolUse`), sur son outil `Bash` et sur tout outil MCP. Il le lance avec `--codex` : la commande
 est lue de toutes les façons, Bash et PowerShell, et tout ce qui n'est pas une commande admise
-refuse, par le code 2 et un motif. Une entrée illisible, une erreur du garde, Python introuvable, le
-garde introuvable depuis le dossier de la session : là où Claude Code reçoit le code 1, Codex reçoit
-un refus. Codex ne tient en effet pour un refus que le code 2 suivi d'un motif ; tout autre échec
-d'un hook est pour lui une erreur, après laquelle il exécute la commande. Un projet qui portait déjà
-son `.codex/hooks.json` reçoit un conflit à la mise à jour : il se résout en faveur du modèle, et
-la CI refuse le fichier tant que le conflit y reste.
+refuse, par le code 2 et un motif. Une entrée illisible, un outil `Bash` sans commande, une erreur
+du garde, Python introuvable, le garde introuvable depuis le dossier de la session : là où Claude
+Code reçoit le code 1, Codex reçoit un refus. Le code 2 suivi d'un motif sur la sortie d'erreur est
+le refus que ce garde emploie ; Codex en lit un autre, une décision écrite sur la sortie standard
+avec le code 0, que ce garde n'emploie pas. Tout autre échec d'un hook est pour Codex une erreur,
+après laquelle il exécute la commande. Un projet qui portait déjà son `.codex/hooks.json` reçoit un
+conflit à la mise à jour : il se résout en faveur du modèle, et la CI refuse le fichier tant que le
+conflit y reste. Ce qui est dit ici de Codex est lu dans son code, à la version 0.172.0.
 
-- **L'approuver (👤).** Codex ne lance un hook de projet qu'approuvé, et l'approbation vaut pour sa
-  définition exacte. Edouard ouvre Codex dans le dépôt, tape `/hooks`, relit la commande, qui est
-  celle de `.codex/hooks.json`, et l'approuve : un geste, un seul. Un hook neuf ou changé est ignoré
-  jusque-là : après une mise à jour qui change ce fichier, le geste se refait. Dans un worktree,
-  Codex peut lire le hook du clone principal, dit sa documentation.
-- **Le vérifier.** Dans Codex, faire lancer la commande témoin `gh temoin-du-garde` : le garde la
-  refuse (« commande gh inconnue »). Si c'est `gh` qui répond ne pas la connaître, le hook ne tourne
-  pas. La commande n'a aucun effet, avec ou sans garde.
+- **D'où vient le hook.** Codex lit la déclaration dans le `.codex/hooks.json` du projet où il est
+  ouvert. Dans un worktree, il lit celle du **clone principal**, pas celle du worktree, et
+  seulement si le worktree porte lui-même un dossier `.codex/`. La commande, elle, part du dossier
+  de la session, et cherche le garde à la racine de ce dossier (`git rev-parse --show-toplevel`) :
+  dans un worktree, la déclaration est celle du clone principal, et le garde lancé celui du
+  worktree. Un worktree n'a donc pas de garde tant que le clone principal ne porte pas le fichier,
+  et rien ne le dit : après la PR qui l'apporte, on met le clone principal à jour avant d'ouvrir
+  Codex dans un worktree. Une branche ne change pas le hook que Codex lance depuis un worktree,
+  seulement le garde qu'il exécute, comme dans Claude Code.
+- **L'approuver (👤).** Codex ne lance un hook de projet qu'approuvé, dans un projet qu'il tient
+  pour sûr. Edouard ouvre Codex dans le dépôt, tape `/hooks`, relit la commande, qui est celle de
+  `.codex/hooks.json`, et l'approuve : un geste, un seul. L'approbation s'écrit sur le poste, dans
+  `~/.codex/config.toml` (`[hooks.state]`), sous une clé faite du chemin du fichier lu : celui du
+  clone principal, donc. Elle vaut pour ce clone et pour ses worktrees, sur ce poste, et pour la
+  définition du hook : son événement, son filtre, la commande de la plateforme, son délai. Une
+  remise en forme du fichier ne la périme pas ; un changement de l'un d'eux, si. Un hook neuf ou
+  changé est ignoré jusque-là : après une mise à jour qui change sa définition, le geste se refait.
+- **Le vérifier.** Par un témoin qui a d'abord fonctionné. Hors du dépôt, un double de `gh` (un
+  script qui ajoute une ligne à un fichier, et rien d'autre) vient en tête du `PATH` de la session
+  de Codex ; `where gh`, ou `command -v gh`, montre que c'est lui que le shell trouve. Avant
+  l'approbation, la commande témoin `gh temoin-du-garde`, lancée dans Codex, ajoute une ligne à ce
+  fichier : le double est atteint, et rien ne garde encore. Après l'approbation, la même commande
+  est refusée par le motif du garde (« commande gh inconnue »), et le fichier n'a pas une ligne de
+  plus. Il faut les deux : un refus sans ce motif vient d'ailleurs, et un fichier resté tel quel
+  sans refus dit seulement que le double n'a pas été atteint. Le témoin ne se lance jamais contre
+  le vrai `gh`, où un alias ou une extension peut porter ce nom. Depuis un worktree, il éprouve la
+  déclaration du clone principal et le garde du worktree.
 - **Le retour.** `/hooks` désactive un hook : Codex ne le lance plus, et rien d'autre ne change. Le
-  fichier, géré, reste dans le projet.
-- **Ce qu'il ne garde pas.** Un hook absent (une branche d'avant lui), non approuvé, désactivé, ou
-  changé depuis son approbation : une session qui modifie `.codex/hooks.json` travaille sans garde,
-  et seule la CI le dit, à la PR (« Le garde de Codex est branché »). Un hook que Codex ne parvient
-  pas à lancer, son shell ne démarrant pas, ou qui dépasse son délai de 30 secondes : Codex compte
-  une erreur, et exécute la commande. Tant que ce shell démarre, un lanceur ou un garde absent
-  refuse, par la commande du hook elle-même : sous Windows, dans une branche d'avant
-  `scripts/modele/lancer.cmd`, toute commande de Codex est donc refusée, jusqu'à la mise à jour de
-  la branche. Un outil MCP dont l'entrée n'est pas une commande, `apply_patch` et les autres outils
-  qui n'en portent pas, les outils hébergés, et toute intégration qui agit sur GitHub sans passer
-  par un outil local. La documentation de Codex le dit : un hook d'outil est un garde-fou utile,
-  pas une frontière.
+  fichier, géré, reste dans le projet, et l'approbation sur le poste : désactiver n'écrit que
+  l'activation (`enabled`), sans retirer l'approbation.
+- **Ce qu'il ne garde pas.** Un hook absent (une branche d'avant lui, ou un clone principal en
+  retard sur son worktree), non approuvé, désactivé, ou changé depuis son approbation : une session
+  qui modifie `.codex/hooks.json` travaille sans garde, et seule la CI le dit, à la PR (« Le garde
+  de Codex est branché »). La CI ne lit que le fichier du dépôt : la commande de chaque plateforme
+  (la racine du clone, le lanceur, le garde, `--codex`, puis le refus quand le garde n'a pas rendu
+  0), et le contrat du filtre, qui retient `Bash` et tout outil MCP, et écarte `apply_patch`, que
+  Codex présente aussi sous les noms `Edit` et `Write`. Elle ne voit ni l'approbation ni
+  l'activation, qui sont sur le poste : seul le témoin les éprouve. Un Codex lancé avec
+  `--dangerously-bypass-hook-trust`, qui lance un hook activé sans approbation, ou avec une option
+  `-c` qui porte l'état d'un hook (`hooks.state`) : ces options passent outre ce qui est écrit sur
+  le poste. Un hook que Codex ne parvient pas à lancer, son shell ne démarrant pas, ou qui dépasse
+  son délai de 30 secondes : Codex compte une erreur, et exécute la commande. Tant que ce shell
+  démarre, un lanceur ou un garde absent refuse, par la commande du hook elle-même : sous Windows,
+  dans une branche d'avant `scripts/modele/lancer.cmd`, toute commande de Codex est donc refusée,
+  jusqu'à la mise à jour de la branche. Un outil MCP dont l'entrée n'est pas une commande,
+  `apply_patch` et les autres outils qui n'en portent pas, les outils hébergés, et toute
+  intégration qui agit sur GitHub sans passer par un outil local. La documentation de Codex le
+  dit : un hook d'outil est un garde-fou utile, pas une frontière.
 - **Une correction du garde périme les épreuves.** Une épreuve déroulée depuis un outil (Claude
   Code, Codex) vaut pour le garde qu'elle a lancé. Après une correction du garde, elle se redéroule
   depuis chaque outil, même si la déclaration du hook n'a pas changé, et que Codex ne redemande
