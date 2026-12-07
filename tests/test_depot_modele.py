@@ -2419,3 +2419,14 @@ def test_etape_du_garde_de_codex_passe_a_la_racine():
         [sys.executable, "-"], input=script, cwd=RACINE, capture_output=True, text=True, check=False
     )
     assert r.returncode == 0, r.stderr
+    # la même, mot pour mot : ce que les tests du socle éprouvent vaut pour celle-ci
+    socle = yaml.safe_load(
+        (RACINE / "template/.github/workflows/modele-socle.yml").read_text(encoding="utf-8")
+    )
+    (du_socle,) = [
+        e
+        for job in socle["jobs"].values()
+        for e in job["steps"]
+        if e.get("name") == "Le garde de Codex est branché"
+    ]
+    assert etape["run"] == du_socle["run"]

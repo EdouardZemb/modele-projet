@@ -341,47 +341,146 @@ def _hook_codex_retouche(original, **champs):
     return json.dumps(doc)
 
 
+def _hook_codex_avec_groupe(original, matcher, garde=True):
+    """Le fichier de hooks, un second groupe ajouté : le même gestionnaire (`garde`), ou un autre."""
+    doc = json.loads(original)
+    (groupe,) = doc["hooks"]["PreToolUse"]
+    autre = {"type": "command", "command": "echo autre", "commandWindows": "echo autre"}
+    de_plus = {"hooks": groupe["hooks"] if garde else [autre]}
+    if matcher is not None:
+        de_plus["matcher"] = matcher
+    doc["hooks"]["PreToolUse"].append(de_plus)
+    return json.dumps(doc)
+
+
 def test_etape_du_garde_de_codex_branche(rendre):
-    """La CI du socle vérifie le branchement du garde dans Codex comme celui de Claude Code : un
-    hook `PreToolUse` qui retient `Bash`, et dont les deux commandes lancent le garde avec
-    `--codex`. Le motif se lit comme Codex le lit : mot à mot, ou cherché dans le nom."""
+    """La CI du socle vérifie la déclaration du garde dans Codex, telle que le dépôt la porte : le
+    contrat de son filtre (il retient `Bash` et un outil MCP, il écarte `apply_patch` et ses alias
+    `Edit` et `Write`), et la commande de chaque plateforme (la racine du dépôt, le lanceur de la
+    plateforme, le garde, `--codex`, puis le refus de repli). Le motif se lit comme Codex le lit :
+    mot à mot, ou cherché dans le nom. Elle ne lit ni l'approbation ni l'activation du poste."""
     rendu = rendre()
     hooks = rendu / ".codex/hooks.json"
     original = hooks.read_text(encoding="utf-8")
     crochet = json.loads(original)["hooks"]["PreToolUse"][0]["hooks"][0]
     retouche = functools.partial(_hook_codex_retouche, original)
+    groupe_de_plus = functools.partial(_hook_codex_avec_groupe, original)
+    sh, cmd = crochet["command"], crochet["commandWindows"]
+    motif = "modele-projet : refus du hook de Codex, code non nul."
+    repli_sh = ' || { echo "' + motif + '" >&2; exit 2; }'
+    repli_cmd = " || (echo " + motif + " 1>&2 & exit 2)"
+    assert repli_sh in sh
+    assert repli_cmd in cmd
+    # le garde sur deux groupes, qui à eux deux retiennent `Bash` et les outils MCP
+    deux_groupes = json.dumps(
+        {
+            "hooks": {
+                "PreToolUse": [
+                    {"matcher": "Bash", "hooks": [crochet]},
+                    {"matcher": "^mcp__.*$", "hooks": [crochet]},
+                ]
+            }
+        }
+    )
     cas = [
         ("intact", original, 0),
         ("conflit", "<<<<<<< avant\n" + original + "=======\n{}\n>>>>>>> après\n", 1),
         ("absent", None, 1),
         ("vide", "{}", 1),
         ("sans hook", json.dumps({"hooks": {"PreToolUse": []}}), 1),
+        # --- la commande de chaque plateforme
         ("sans command", retouche(command=None), 1),
         ("sans commandWindows", retouche(commandWindows=None), 1),
-        ("command sans l'option", retouche(command=crochet["command"].replace(" --codex", "")), 1),
-        (
-            "commandWindows sans l'option",
-            retouche(commandWindows=crochet["commandWindows"].replace(" --codex", "")),
-            1,
-        ),
-        (
-            "une option d'un autre nom",
-            retouche(command=crochet["command"].replace("--codex", "--codex-plus")),
-            1,
-        ),
+        ("command sans l'option", retouche(command=sh.replace(" --codex", "")), 1),
+        ("commandWindows sans l'option", retouche(commandWindows=cmd.replace(" --codex", "")), 1),
+        ("une option d'un autre nom", retouche(command=sh.replace("--codex", "--codex-plus")), 1),
         ("commandWindows sans le garde", retouche(commandWindows="echo --codex"), 1),
+        # les deux fragments cherchés jusqu'ici, dans une commande qui ne lance rien
+        ("command qui affiche", retouche(command="echo garde_claude.py --codex"), 1),
+        ("commandWindows qui affiche", retouche(commandWindows="echo garde_claude.py --codex"), 1),
+        # sans le repli, un lanceur absent ne rend pas 2 : Codex laisserait passer
+        ("command sans son repli", retouche(command=sh.replace(repli_sh, "")), 1),
+        ("commandWindows sans son repli", retouche(commandWindows=cmd.replace(repli_cmd, "")), 1),
+        ("command au repli muet", retouche(command=sh.replace(repli_sh, " || exit 2")), 1),
+        # Codex ne lit un refus que dans le code 2 avec un motif sur la sortie d'erreur
+        ("command au motif vide", retouche(command=sh.replace(motif, "")), 1),
+        ("commandWindows au motif vide", retouche(commandWindows=cmd.replace(motif, ".")), 1),
+        ("command au motif sur la sortie", retouche(command=sh.replace(" >&2", "")), 1),
+        (
+            "commandWindows au motif sur la sortie",
+            retouche(commandWindows=cmd.replace(" 1>&2", "")),
+            1,
+        ),
+        ("command au repli qui admet", retouche(command=sh.replace("exit 2", "exit 0")), 1),
+        (
+            "commandWindows au repli qui admet",
+            retouche(commandWindows=cmd.replace("exit 2", "exit 0")),
+            1,
+        ),
+        ("command sans le lanceur", retouche(command=sh.replace("lancer.sh", "lancer.cmd")), 1),
+        (
+            "commandWindows sans le lanceur",
+            retouche(commandWindows=cmd.replace("lancer.cmd", "lancer.sh")),
+            1,
+        ),
+        ("command d'un autre script", retouche(command=sh.replace("garde_claude", "autre")), 1),
+        (
+            "commandWindows d'un autre script",
+            retouche(commandWindows=cmd.replace("garde_claude", "autre")),
+            1,
+        ),
+        ("command hors de la racine", retouche(command=sh.replace("--show-toplevel", "HEAD")), 1),
+        (
+            "commandWindows hors de la racine",
+            retouche(commandWindows=cmd.replace("--show-toplevel", "HEAD")),
+            1,
+        ),
+        ("command suivie d'une autre", retouche(command=sh + "; true"), 1),
+        ("commandWindows suivie d'une autre", retouche(commandWindows=cmd + " & ver"), 1),
+        ("command précédée d'une autre", retouche(command="true || " + sh), 1),
+        ("commandWindows précédée d'une autre", retouche(commandWindows="ver || " + cmd), 1),
+        # les options du garde, que la racine du modèle porte, restent admises
+        (
+            "command avec une option",
+            retouche(command=sh.replace(" --codex", " --fusion session --codex")),
+            0,
+        ),
+        (
+            "commandWindows avec une option",
+            retouche(commandWindows=cmd.replace(" --codex", " --branche main --codex")),
+            0,
+        ),
         ("un gestionnaire d'un autre type", retouche(type="prompt"), 1),
+        # --- le contrat du filtre : ce qu'il retient
         ("matcher sans Bash", retouche(matcher="^mcp__.*$"), 1),
         ("matcher d'un autre outil", retouche(matcher="apply_patch"), 1),
         ("matcher illisible", retouche(matcher="("), 1),
-        ("matcher mot à mot", retouche(matcher="Bash"), 0),
-        ("matcher mot à mot, deux outils", retouche(matcher="Bash|apply_patch"), 0),
+        # `Bash` seul perd tous les outils MCP
+        ("matcher sans MCP", retouche(matcher="Bash"), 1),
+        ("matcher sans MCP, ancré", retouche(matcher="^Bash$"), 1),
         # un motif fait de lettres se compare mot à mot : `Bas` ne retient pas `Bash`
-        ("matcher mot à mot, tronqué", retouche(matcher="Bas"), 1),
+        ("matcher mot à mot, tronqué", retouche(matcher="Bas|mcp__temoin__outil"), 1),
+        ("matcher mot à mot, entier", retouche(matcher="Bash|mcp__temoin__outil"), 0),
         # tout autre motif est cherché dans le nom, et non comparé au nom entier
-        ("matcher cherché", retouche(matcher="Bas."), 0),
-        ("matcher universel", retouche(matcher="*"), 0),
-        ("sans matcher", retouche(matcher=None), 0),
+        ("matcher cherché", retouche(matcher="Bas.|mcp__"), 0),
+        ("deux groupes du garde", deux_groupes, 0),
+        # --- le contrat du filtre : ce qu'il écarte
+        ("matcher avec apply_patch", retouche(matcher="^(Bash|mcp__.*|apply_patch)$"), 1),
+        ("matcher avec Edit", retouche(matcher="^(Bash|mcp__.*|Edit)$"), 1),
+        ("matcher avec Write", retouche(matcher="^(Bash|mcp__.*|Write)$"), 1),
+        ("matcher universel", retouche(matcher="*"), 1),
+        ("matcher vide", retouche(matcher=""), 1),
+        ("sans matcher", retouche(matcher=None), 1),
+        ("un second groupe du garde, sur apply_patch", groupe_de_plus("apply_patch"), 1),
+        ("un second groupe du garde, sur Edit", groupe_de_plus("Edit"), 1),
+        ("un second groupe du garde, sur Write", groupe_de_plus("Write"), 1),
+        ("un second groupe du garde, universel", groupe_de_plus("*"), 1),
+        ("un second groupe du garde, sans filtre", groupe_de_plus(None), 1),
+        ("un second groupe du garde, au filtre vide", groupe_de_plus(""), 1),
+        # un second groupe qui ne retient aucun correctif ne change rien
+        ("un second groupe du garde, sur un outil MCP", groupe_de_plus("^mcp__autre__"), 0),
+        # un autre hook du projet sur les correctifs n'est pas le garde
+        ("un autre hook sur apply_patch", groupe_de_plus("apply_patch", garde=False), 0),
     ]
     for nom, contenu, attendu in cas:
         if contenu is None:

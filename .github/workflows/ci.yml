@@ -506,9 +506,31 @@ jobs:
           import re
           import sys
 
-          OUTIL = "Bash"
-          COMMANDES = ("command", "commandWindows")
-          OPTION = re.compile("--codex(?![A-Za-z0-9_-])")
+          # Le contrat du filtre : les outils que le garde lit, et les correctifs (apply_patch,
+          # sous ses trois noms), qu'il ne lit pas.
+          RETENUS = ("Bash", "mcp__temoin__outil")
+          ECARTES = ("apply_patch", "Edit", "Write")
+          # La commande de chaque plateforme, en entier : la racine du clone, le lanceur de la
+          # plateforme, le garde, ses options, --codex, puis la sortie par 2 avec un motif. Codex
+          # ne lit un refus que dans ce code et ce motif : sans eux, un lanceur absent ne
+          # refuserait rien. \x27 est l'apostrophe, \x22 le guillemet.
+          OPTIONS = "(?: --[a-z]+ [A-Za-z0-9_./-]+)*"
+          COMMANDES = {
+              "command": re.compile(
+                  r"sh -c \x27r=\$\(git rev-parse --show-toplevel\) && "
+                  r"sh \x22\$r/(?:template/)?scripts/modele/lancer\.sh\x22 "
+                  r"\x22\$r/(?:template/)?scripts/modele/garde_claude\.py\x22"
+                  + OPTIONS
+                  + r" --codex \|\| \{ echo \x22[A-Za-z][^\x22\x27$`\\]*\x22 >&2; exit 2; \}\x27"
+              ),
+              "commandWindows": re.compile(
+                  r"\(for /f \x22delims=\x22 %i in \(\x27git rev-parse --show-toplevel\x27\) do "
+                  r"@call \x22%i\\(?:template\\)?scripts\\modele\\lancer\.cmd\x22 "
+                  r"\x22%i\\(?:template\\)?scripts\\modele\\garde_claude\.py\x22"
+                  + OPTIONS
+                  + r" --codex\) \|\| \(echo [A-Za-z][^&|<>()\x22%^]* 1>&2 & exit 2\)"
+              ),
+          }
 
 
           def couvre(matcher, outil):
@@ -527,27 +549,34 @@ jobs:
 
           def garde(crochet):
               return crochet.get("type") == "command" and all(
-                  "garde_claude.py" in crochet.get(champ, "")
-                  and OPTION.search(crochet.get(champ, "")) is not None
-                  for champ in COMMANDES
+                  isinstance(crochet.get(champ), str)
+                  and attendue.fullmatch(crochet[champ]) is not None
+                  for champ, attendue in COMMANDES.items()
               )
 
 
           try:
               with open(".codex/hooks.json", encoding="utf-8") as f:
                   hooks = json.load(f)
-              branche = any(
-                  couvre(groupe.get("matcher"), OUTIL)
-                  and any(garde(crochet) for crochet in groupe.get("hooks", []))
+              # Les filtres des groupes qui portent le garde : un autre hook ne compte pas.
+              filtres = [
+                  groupe.get("matcher")
                   for groupe in hooks["hooks"]["PreToolUse"]
-              )
+                  if any(garde(crochet) for crochet in groupe.get("hooks", []))
+              ]
+              branche = all(
+                  any(couvre(filtre, outil) for filtre in filtres) for outil in RETENUS
+              ) and not any(couvre(filtre, outil) for filtre in filtres for outil in ECARTES)
           except (OSError, ValueError, KeyError, TypeError, AttributeError):
               branche = False
           if not branche:
               print(
-                  "garde : .codex/hooks.json est illisible (conflit de copier update ?), ou n'a "
-                  "plus de hook PreToolUse qui appelle garde_claude.py --codex pour Bash, dans "
-                  "ses deux commandes (command et commandWindows)",
+                  "garde : .codex/hooks.json est illisible (conflit de copier update ?), ou son "
+                  "hook PreToolUse n'est plus celui que livre le socle : les deux commandes "
+                  "(command et commandWindows) lancent garde_claude.py --codex par le lanceur de "
+                  "leur plateforme, depuis la racine du clone, puis sortent par 2 avec un motif "
+                  "quand le garde n'a pas rendu 0 ; le filtre retient Bash et tout outil MCP, sans "
+                  "retenir apply_patch, Edit ni Write",
                   file=sys.stderr,
               )
               sys.exit(1)
