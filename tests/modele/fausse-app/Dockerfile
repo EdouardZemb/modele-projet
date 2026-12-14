@@ -7,7 +7,7 @@
 
 # python:3.13-slim (Python 3.13.16, Debian trixie), résolue le 2026-10-18 par
 # `docker buildx imagetools inspect` ; empreinte de l'index multi-architecture.
-FROM python:3.13-slim@sha256:70729b46c69b4f1e97c4822c1af3df53a1476cf5ddc6c087c0c10bc3a5678c2f
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 # /donnees : les données de l'app, semées à la construction pour qu'un instantané ne soit jamais
 # vide. MARQUE est ce que `verifier` contrôle. Elles appartiennent à l'uid 1000, comme sur le
