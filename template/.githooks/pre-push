@@ -9,7 +9,11 @@ entree=${entree%x}
 printf '%s' "$entree" |
   sh "$racine/scripts/modele/lancer.sh" "$racine/scripts/modele/pre_push.py" || exit 1
 projet=$racine/scripts/avant-envoi.sh
-# Un lien cassé ou un dossier n'est pas une absence : `sh` échoue, et l'envoi est refusé.
 if [ -e "$projet" ] || [ -L "$projet" ]; then
+  # Un lien cassé ou un dossier n'est pas une absence, et `dash` rend 0 sur un dossier.
+  if [ ! -f "$projet" ]; then
+    echo "pre-push : envoi refusé, scripts/avant-envoi.sh n'est pas un fichier." >&2
+    exit 1
+  fi
   printf '%s' "$entree" | sh "$projet" "$@" || exit 1
 fi

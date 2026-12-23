@@ -232,11 +232,13 @@ def test_avant_envoi_ne_remplace_pas_le_refus_de_la_branche_principale(
 
 @pytest.mark.skipif(SH is None, reason="aucun sh trouvé")
 def test_avant_envoi_illisible_refuse_l_envoi(projet_avec_origin, tmp_path):
-    """Un chemin présent que `sh` ne sait pas lire (ici un dossier) n'est pas un script absent."""
+    """Un chemin présent qui n'est pas un fichier n'est pas un script absent : `dash` rend 0 sur un
+    dossier, là où `bash` échoue. Le message exigé tient donc le refus sur les deux."""
     racine, env = projet_avec_origin
     (racine / "scripts/avant-envoi.sh").mkdir()
     r = lancer_git(racine, env, "push", "origin", "HEAD:refs/heads/lot-1/essai")
     assert r.returncode != 0
+    assert "scripts/avant-envoi.sh n'est pas un fichier" in r.stderr
     assert sha_de(tmp_path / "origin.git", env, "refs/heads/lot-1/essai") == ""
 
 
