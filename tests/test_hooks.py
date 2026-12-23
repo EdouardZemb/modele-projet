@@ -145,6 +145,103 @@ def test_suppression_branche_principale_refusee(projet_avec_origin):
     assert "envoi refusé vers refs/heads/main" in r.stderr
 
 
+# Un `scripts/avant-envoi.sh` de projet, qui garde ce qu'il reçoit : ses arguments, un par ligne, et
+# son entrée standard, octet pour octet.
+TEMOIN = """#!/bin/sh
+printf '%s\\n' "$@" > "$TEMOIN_ARGUMENTS"
+cat > "$TEMOIN_ENTREE"
+exit "${TEMOIN_CODE:-0}"
+"""
+
+
+def poser_avant_envoi(racine, env, tmp_path, code=0):
+    """Pose le script du projet, et rend l'environnement qui le fait témoigner sous `tmp_path`."""
+    (racine / "scripts/avant-envoi.sh").write_text(TEMOIN, encoding="utf-8", newline="\n")
+    return {
+        **env,
+        "TEMOIN_ARGUMENTS": (tmp_path / "arguments").as_posix(),
+        "TEMOIN_ENTREE": (tmp_path / "entree").as_posix(),
+        "TEMOIN_CODE": str(code),
+    }
+
+
+def sha_de(racine, env, ref):
+    r = lancer_git(racine, env, "rev-parse", "--verify", "--quiet", ref)
+    return r.stdout.strip()
+
+
+@pytest.mark.skipif(SH is None, reason="aucun sh trouvé")
+def test_avant_envoi_recoit_les_arguments_et_les_refs_de_git(projet_avec_origin, tmp_path):
+    racine, env = projet_avec_origin
+    env = poser_avant_envoi(racine, env, tmp_path)
+    tete, base = sha_de(racine, env, "HEAD"), sha_de(racine, env, "HEAD~1")
+    r = lancer_git(
+        racine, env, "push", "origin", "main:refs/heads/lot-1/a", "HEAD~1:refs/heads/lot-1/b"
+    )
+    assert r.returncode == 0, r.stderr
+    url = lancer_git(racine, env, "remote", "get-url", "origin").stdout.strip()
+    assert (tmp_path / "arguments").read_text(encoding="utf-8") == f"origin\n{url}\n"
+    zero = "0" * len(tete)
+    entree = (tmp_path / "entree").read_bytes().decode("utf-8")
+    assert entree == (
+        f"refs/heads/main {tete} refs/heads/lot-1/a {zero}\n"
+        f"HEAD~1 {base} refs/heads/lot-1/b {zero}\n"
+    )
+
+
+@pytest.mark.skipif(SH is None, reason="aucun sh trouvé")
+def test_avant_envoi_recoit_une_entree_vide_telle_quelle(projet, tmp_path):
+    """Git appelle le hook sans aucune ligne quand rien n'est à envoyer."""
+    racine, env = projet
+    env = poser_avant_envoi(racine, env, tmp_path)
+    r = subprocess.run(
+        [SH, ".githooks/pre-push", "origin", "url"],
+        check=False,
+        cwd=racine,
+        env=env,
+        input=b"",
+        capture_output=True,
+    )
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "entree").read_bytes() == b""
+
+
+@pytest.mark.skipif(SH is None, reason="aucun sh trouvé")
+@pytest.mark.parametrize("code", [1, 2, 127])
+def test_avant_envoi_qui_echoue_refuse_l_envoi(projet_avec_origin, tmp_path, code):
+    racine, env = projet_avec_origin
+    env = poser_avant_envoi(racine, env, tmp_path, code)
+    r = lancer_git(racine, env, "push", "origin", "HEAD:refs/heads/lot-1/essai")
+    assert r.returncode != 0
+    assert (tmp_path / "entree").exists()
+    assert sha_de(tmp_path / "origin.git", env, "refs/heads/lot-1/essai") == ""
+
+
+@pytest.mark.skipif(SH is None, reason="aucun sh trouvé")
+def test_avant_envoi_ne_remplace_pas_le_refus_de_la_branche_principale(
+    projet_avec_origin, tmp_path
+):
+    """Le script du projet accepte : l'envoi vers la branche principale reste refusé, avant lui."""
+    racine, env = projet_avec_origin
+    env = poser_avant_envoi(racine, env, tmp_path)
+    r = lancer_git(racine, env, "push", "origin", "main")
+    assert r.returncode != 0
+    assert "envoi refusé vers refs/heads/main" in r.stderr
+    assert not (tmp_path / "entree").exists()
+
+
+@pytest.mark.skipif(SH is None, reason="aucun sh trouvé")
+def test_avant_envoi_illisible_refuse_l_envoi(projet_avec_origin, tmp_path):
+    """Un chemin présent qui n'est pas un fichier n'est pas un script absent : `dash` rend 0 sur un
+    dossier, là où `bash` échoue. Le message exigé tient donc le refus sur les deux."""
+    racine, env = projet_avec_origin
+    (racine / "scripts/avant-envoi.sh").mkdir()
+    r = lancer_git(racine, env, "push", "origin", "HEAD:refs/heads/lot-1/essai")
+    assert r.returncode != 0
+    assert "scripts/avant-envoi.sh n'est pas un fichier" in r.stderr
+    assert sha_de(tmp_path / "origin.git", env, "refs/heads/lot-1/essai") == ""
+
+
 def test_refs_refusees():
     assert pre_push.refs_refusees("refs/heads/x 1 refs/heads/main 2\n", "main") == ["refs/heads/main"]
     assert pre_push.refs_refusees("refs/heads/x 1 refs/heads/lot-1/x 2\n", "main") == []
