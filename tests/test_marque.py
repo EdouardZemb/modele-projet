@@ -17,6 +17,7 @@ import json
 import os
 import queue
 import random
+import re
 import socket
 import struct
 import subprocess
@@ -343,6 +344,8 @@ def test_feuille_texte_entier():
         f"html::before {chr(123)} {decl} {chr(125)}\n"
         f"dialog[open]::before {chr(123)} {decl} {chr(125)}\n"
         f":popover-open::before {chr(123)} {decl} {chr(125)}\n"
+        "html { padding-top: 20px !important; "
+        "scroll-padding-top: calc(20px + env(safe-area-inset-top, 0px)); }\n"
     )
     assert marque.FEUILLE.decode("utf-8") == attendu
 
@@ -366,6 +369,20 @@ def test_feuille_trois_regles():
         ):
             assert morceau in regle, (ouverture, morceau)
     assert "," not in feuille.split("{")[0].split("*/")[-1]
+
+
+def test_feuille_la_page_commence_sous_la_bande():
+    # La bande est en position fixe : sans ce décalage, de la hauteur même de la bande, elle couvre
+    # le haut de la page.
+    feuille = marque.FEUILLE.decode("utf-8")
+    hauteurs = set(re.findall(r"[ ;]height: (\d+)px", feuille))
+    assert len(hauteurs) == 1
+    hauteur = hauteurs.pop()
+    page = re.search(r"^html \{(.*)\}$", feuille, re.MULTILINE)
+    assert page is not None
+    assert f" padding-top: {hauteur}px !important;" in page[1]
+    # Un défilement vers un élément l'arrête sous la bande, marge sûre de l'écran comprise.
+    assert f" scroll-padding-top: calc({hauteur}px + env(safe-area-inset-top, 0px));" in page[1]
 
 
 # --- la page ------------------------------------------------------------------------------------
