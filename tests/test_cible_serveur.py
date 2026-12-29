@@ -245,13 +245,15 @@ def test_projet_env_dit_les_commandes_de_l_instance(rendre, reponses, config, co
     texte = lire(rendre(**{**reponses, "sauvegardes": sauvegardes}), "deploiement/projet.env")
     assert "#VERIFIER_CONFIG=verifier-config\n" in texte
     assert "#VERIFIER_CONTENU=verifier-contenu\n" in texte
-    assert not re.search(r"^VERIFIER_CON", texte, flags=re.MULTILINE)
+    assert "#STAGING_CONFIG=montee\n" in texte
+    assert not re.search(r"^(VERIFIER_CON|STAGING_)", texte, flags=re.MULTILINE)
     plat = a_plat(" ".join(ligne.lstrip("#") for ligne in texte.splitlines()))
     for fragment in (
         config,
         contenu,
         "`<VERIFIER_CONFIG…> /config`",
-        "jamais en staging",
+        "en staging, avec STAGING_CONFIG seulement",
+        "le staging sert l'exemple, sauf avec cette ligne",
         "`<VERIFIER_CONTENU…> /contenu`",
         "/en-service",
         "sans réseau",
