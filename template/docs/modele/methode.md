@@ -227,8 +227,9 @@ sa réponse par défaut. « OK pour les défauts, sauf n » suffit comme répons
 Ils s'ajoutent à ceux du projet.
 
 1. Aucun secret ne passe par la conversation. Les étapes 👤 le disent.
-2. Aucune donnée personnelle réelle dans le dépôt, les tests ou le staging. Le jeu de données
-   factice est **écrit**, pas dérivé de données réelles (M-0001).
+2. Aucune donnée personnelle réelle dans le dépôt ni dans les tests ; dans le staging non plus,
+   sauf si le projet déclare `STAGING_CONFIG=montee` (M-0006, § 5). Le jeu de données factice est
+   **écrit**, pas dérivé de données réelles (M-0001).
 3. Personne n'écrit sur le serveur après son amorçage : tout y arrive par git. Une session y lit,
    elle n'y écrit jamais. Seule exception : les gestes 👤 écrits à l'avance, qu'Edouard lance
    lui-même. Ce sont les gestes 👤 de `docs/exploitation.md` (la mise en service, et les secours :
@@ -448,7 +449,8 @@ toléré. Dans un dépôt de données, la porte dit que gitleaks seul relit l'hi
   principale ; la prod prend le commit de la plus haute `vX.Y.Z`, sans étiquette de données.
 
 Dans les deux modes, un projet qui ne déclare ni `VERIFIER_CONFIG` ni `VERIFIER_CONTENU` ne monte
-rien et se déploie comme avant (M-0003, § 6).
+rien et se déploie comme avant (M-0003, § 6). Le staging sert l'exemple, sauf si `projet.env` porte
+`STAGING_CONFIG=montee` : il monte alors la configuration réelle, comme la prod (M-0006, § 5).
 
 **La marque du staging.** En cible `serveur`, le staging se reconnaît d'un coup d'œil, et la prod
 n'en porte jamais rien. Un relais du modèle, `scripts/modele/marque.py`, se place entre le tunnel

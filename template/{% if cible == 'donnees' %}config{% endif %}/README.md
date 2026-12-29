@@ -7,8 +7,9 @@ Ce qui se règle au téléphone vit en base, pas ici : ce dossier n'en porte que
 Pour une application en cible `serveur` :
 
 - Ce dossier est monté en lecture seule sur `/config`, en prod seulement : l'application y lit sa
-  configuration réelle (M-0006, § 5). Le staging ne le monte jamais : il tourne sur l'exemple
-  (`exemple/`) et le jeu factice du dépôt de code.
+  configuration réelle (M-0006, § 5). Le staging ne le monte pas : il tourne sur l'exemple
+  (`exemple/`) et le jeu factice du dépôt de code, sauf si `projet.env` y porte
+  `STAGING_CONFIG=montee`.
 - La prod monte celui de la plus haute étiquette de données, `donnees-AAAA.MM.JJ.n`, que pose
   Edouard 👤 : une modification n'entre en service qu'avec l'étiquette suivante.
 - Il porte sa version de schéma. L'application la lit et refuse une version qu'elle ne connaît pas :
