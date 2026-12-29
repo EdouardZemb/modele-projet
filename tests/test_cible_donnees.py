@@ -184,7 +184,8 @@ def test_textes_du_depot_de_donnees(rendre):
         "config/README.md": [
             "Pour une application en cible `serveur`",
             "monté en lecture seule sur `/config`, en prod seulement",
-            "Le staging ne le monte jamais",
+            "Le staging ne le monte pas",
+            "`STAGING_CONFIG=montee`",
             "version de schéma",
             "la chaîne refuse un dossier présent sans sa commande",
             "au moins un fichier autre que ce `README.md`",

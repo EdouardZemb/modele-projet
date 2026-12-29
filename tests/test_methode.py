@@ -291,7 +291,8 @@ def test_m0006_fixe_le_contrat_de_l_app():
         "**`VERIFIER_CONFIG <dossier>`**",
         "**`VERIFIER_CONTENU <dossier> [<en service>]`**",
         "elle rend 0 si la configuration est conforme, 2 si elle ne l'est pas, 64 en cas d'erreur d'usage",
-        "**Le staging ne monte jamais `/config`.**",
+        "**Le staging ne monte pas `/config`.**",
+        "**Sauf si le projet déclare `STAGING_CONFIG=montee`**",
         "Une nature absente ou illisible vaut `code`, la plus stricte.",
         "**L'état déployé est un couple**",
         (
@@ -1006,7 +1007,8 @@ def test_m0003_dit_le_contrat_de_l_instance(rendre, sauvegardes):
         "au moins un fichier autre que le `README.md` de sa racine",
         "**La santé dit quelle configuration sert**",
         "`exemple` en staging et `montee` en prod",
-        "**Le staging ne monte jamais `/config`**",
+        "**Le staging ne monte pas `/config`**",
+        "**Sauf avec `STAGING_CONFIG=montee`**",
         "**La prod ne se replie pas sur l'exemple**",
         "vers un couple précédent sans commit de données",
         # la prod sert sans /config dans deux cas : les deux retours vers une version d'avant
