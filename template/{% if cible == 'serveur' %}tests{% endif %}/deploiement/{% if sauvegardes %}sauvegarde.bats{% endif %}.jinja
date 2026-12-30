@@ -34,7 +34,8 @@ setup() {
   IMAGE="ghcr.io/{{ compte | lower }}/{{ nom }}@sha256:$(printf '1%.0s' {1..64})"
   HC_SAUVEGARDE=https://hc.example/ping/sauvegarde-prod
   HC_TEST=https://hc.example/ping/test-restauration-prod
-  SNAPSHOT={{ nom }}-20261014T024500Z
+  # Celui de la nuit passée : le test hebdomadaire refuse une dernière sauvegarde de plus de deux jours.
+  SNAPSHOT={{ nom }}-$(il_y_a 1)
   preparer_secrets_de_test prod JETON=jeton-prod-7 \
     "HC_SAUVEGARDE=$HC_SAUVEGARDE" "HC_TEST_RESTAURATION=$HC_TEST"
   en_service prod "$IMAGE" 0.1.0
@@ -1155,9 +1156,9 @@ aucune_copie_jetable() {
 # ==============================================================================================
 
 @test "test_restauration_restaure_la_derniere_sauvegarde_locale" {
-  instantane {{ nom }}-20261012T024500Z 3
+  instantane "{{ nom }}-$(il_y_a 3)" 3
   instantane "$SNAPSHOT" 1
-  instantane {{ nom }}-20261013T024500Z 2
+  instantane "{{ nom }}-$(il_y_a 2)" 2
   cp -R "$SAUVEGARDES/quotidiennes/$SNAPSHOT" "$BATS_TEST_TMPDIR/avant"
   tester prod
   [ "$status" -eq 0 ]
@@ -1356,12 +1357,14 @@ aucune_copie_jetable() {
 # est celui du temps : ni un fichier, même plus récent, ni un lien, ni un nom d'une autre forme, ni
 # le dossier le plus récemment modifié.
 @test "test_restauration_prend_le_dernier_dossier" {
+  local ancien suivant
+  ancien="{{ nom }}-$(il_y_a 2)" suivant="{{ nom }}-$(il_y_a 0)"
   instantane "$SNAPSHOT" 2
-  instantane {{ nom }}-20261013T024500Z 0
+  instantane "$ancien" 0
   local q="$SAUVEGARDES/quotidiennes"
-  echo "un fichier" >"$q/{{ nom }}-20261015T024500Z.tar"
-  mkdir -p "$q/{{ nom }}-zzz" "$q/{{ nom }}-20261016T024500Z-copie"
-  ln -s "$q/{{ nom }}-20261013T024500Z" "$q/{{ nom }}-20261017T024500Z"
+  echo "un fichier" >"$q/$suivant.tar"
+  mkdir -p "$q/{{ nom }}-zzz" "$q/$suivant-copie"
+  ln -s "$q/$ancien" "$q/$suivant"
   tester prod
   [ "$status" -eq 0 ]
   [[ "$output" == *"test de restauration de $SNAPSHOT"* ]]
@@ -1386,11 +1389,12 @@ aucune_copie_jetable() {
 # récent par son nom et par sa date : le test de restauration prend le dernier instantané, le
 # retrait des .partiel n'y touche pas, et restaurer.sh refuse de le restaurer.
 @test "sauvegarde : un .couple n'est jamais pris pour une sauvegarde" {
-  local q="$SAUVEGARDES/quotidiennes"
+  local q="$SAUVEGARDES/quotidiennes" suivant
+  suivant="{{ nom }}-$(il_y_a 0)"
   instantane "$SNAPSHOT" 2
   echo "$IMAGE 0.1.0 -" >"$q/$SNAPSHOT.couple"
-  echo "$IMAGE 0.1.0 -" >"$q/{{ nom }}-20261020T024500Z.couple"
-  echo "chiffré" >"$q/{{ nom }}-20261021T024500Z.couple.age"
+  echo "$IMAGE 0.1.0 -" >"$q/$suivant.couple"
+  echo "chiffré" >"$q/$suivant.couple.age"
   tester prod
   [ "$status" -eq 0 ]
   [[ "$output" == *"test de restauration de $SNAPSHOT"* ]]
@@ -1399,18 +1403,169 @@ aucune_copie_jetable() {
   DOUBLE_DOCKER_SAUVEGARDE_FORME=partielle sauvegarder prod
   [ "$status" -eq 1 ]
   [ -f "$q/$SNAPSHOT.couple" ]
-  [ -f "$q/{{ nom }}-20261020T024500Z.couple" ]
-  [ -f "$q/{{ nom }}-20261021T024500Z.couple.age" ]
+  [ -f "$q/$suivant.couple" ]
+  [ -f "$q/$suivant.couple.age" ]
   donnees_courantes
   : >"$APPELS"
   restaurer prod "$q/$SNAPSHOT.couple" --oui
   [ "$status" -eq 64 ]
   [[ "$output" == *"forme inconnue"* ]]
-  restaurer prod "$q/{{ nom }}-20261021T024500Z.couple.age" --oui --cle "$AGE_IDENTITE_HORS_LIGNE"
+  restaurer prod "$q/$suivant.couple.age" --oui --cle "$AGE_IDENTITE_HORS_LIGNE"
   [ "$status" -eq 64 ]
   [[ "$output" == *"forme inconnue"* ]]
   [ -z "$(appels_de docker | grep -E ' (stop|start) ' || true)" ]
   contenu_courant_intact
+}
+
+# Une sauvegarde qui ne se fait plus laisse la dernière bonne copie en place : le test la relirait
+# chaque semaine sans rien voir. Son âge se lit dans son nom, jamais dans la date du dossier.
+@test "test_restauration_refuse_une_derniere_sauvegarde_trop_ancienne" {
+  local presque trop
+  # deux jours moins une minute : une nuit manquée passe encore
+  presque="{{ nom }}-$(date -u -d '2 days ago + 1 minute' +%Y%m%dT%H%M%SZ)"
+  instantane "$presque" 5
+  tester prod
+  [ "$status" -eq 0 ]
+  rm -rf "${SAUVEGARDES:?}/quotidiennes/$presque"
+  # deux jours et une minute, dans un dossier daté d'aujourd'hui
+  trop="{{ nom }}-$(date -u -d '2 days ago - 1 minute' +%Y%m%dT%H%M%SZ)"
+  instantane "$trop" 0
+  : >"$APPELS"
+  tester prod
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"la dernière sauvegarde locale, $trop, a plus de deux jours"* ]]
+  [ "$(envois_echec "$HC_TEST" | wc -l)" -eq 1 ]
+  [ -z "$(appels_de docker | grep -F 'docker run' || true)" ]
+}
+
+# Un nom à venir passerait pour la dernière sauvegarde jusqu'à cette date, et cacherait les vraies ;
+# un horodatage qui n'est pas une date n'a pas d'âge.
+@test "test_restauration_refuse_une_derniere_sauvegarde_sans_age" {
+  instantane "$SNAPSHOT" 1
+  instantane "{{ nom }}-$(il_y_a -1)" 0
+  tester prod
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"est datée d'un jour à venir"* ]]
+  instantane {{ nom }}-99991399T000000Z 0
+  tester prod
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"horodatage illisible : {{ nom }}-99991399T000000Z"* ]]
+  [ -z "$(appels_de docker | grep -F 'docker run' || true)" ]
+}
+
+# compter_avec <jours> <json> : un instantané de cet âge, dont le comptage rend ce JSON. NOM ← son nom.
+compter_avec() {
+  NOM="{{ nom }}-$(il_y_a "$1")"
+  instantane "$NOM" "$1"
+  printf '%s\n' "$2" >"$SAUVEGARDES/quotidiennes/$NOM/compte.json"
+}
+
+declarer_compter() {
+  echo 'COMPTER=outil compter' >>"$CLONE/deploiement/projet.env"
+}
+
+# Sans COMPTER, rien n'est compté, et le test se comporte comme avant elle.
+@test "test_restauration_sans_compter_ne_compte_rien" {
+  compter_avec 10 '{"nombres":{"reponses":1000}}'
+  compter_avec 0 '{"nombres":{"reponses":0}}'
+  tester prod
+  [ "$status" -eq 0 ]
+  [ "$(appels_de docker | grep -c '^docker run --rm')" -eq 1 ]
+}
+
+# La dernière copie est comparée au plus ancien instantané gardé et au dernier d'au moins sept jours,
+# chacun compté dans une copie jetable, avant que l'application ne démarre.
+@test "test_restauration_compare_le_contenu_a_deux_reperes" {
+  declarer_compter
+  compter_avec 20 '{"identite":"a1","nombres":{"comptes":2,"reponses":100}}'
+  local ancien="$NOM"
+  # au milieu, un instantané que rien ne lit
+  compter_avec 12 'illisible'
+  compter_avec 8 '{"identite":"a1","nombres":{"comptes":2,"reponses":150}}'
+  local semaine="$NOM"
+  compter_avec 3 'illisible'
+  # la moitié juste passe ; un compte de plus et un nombre nouveau aussi
+  compter_avec 0 '{"identite":"a1","nombres":{"comptes":1,"reponses":75,"mots":4}}'
+  cp -R "$SAUVEGARDES/quotidiennes" "$BATS_TEST_TMPDIR/avant"
+  tester prod
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"contenu comparé à $ancien"*"contenu comparé à $semaine"* ]]
+  local copie="$TMPDIR/{{ nom }}-test-restauration\.[A-Za-z0-9]+"
+  [ "$(appels_de docker | grep -cE "^docker run --rm .*-v $copie:/donnees $IMAGE outil compter /donnees$")" -eq 3 ]
+  [ "$(derniere_ligne_de 'outil compter')" -lt "$(ligne_de 'docker run -d')" ]
+  # le comptage n'écrit que dans ses copies, et n'en laisse aucune
+  diff -r "$BATS_TEST_TMPDIR/avant" "$SAUVEGARDES/quotidiennes"
+  aucun_temporaire
+  [ "$(envois_ok "$HC_TEST" | wc -l)" -eq 1 ]
+}
+
+# Une chute depuis l'un ou l'autre repère, un nombre qui a disparu ou une autre base : un échec, dont
+# le signal ne porte aucun nombre.
+@test "test_restauration_refuse_un_contenu_perdu" {
+  declarer_compter
+  local cas ancien semaine dernier
+  while IFS='|' read -r ancien semaine dernier cas; do
+    rm -rf "${SAUVEGARDES:?}/quotidiennes"
+    compter_avec 20 "$ancien"
+    compter_avec 8 "$semaine"
+    compter_avec 0 "$dernier"
+    : >"$APPELS"
+    tester prod
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"$cas"* ]]
+    [ "$(envois_echec "$HC_TEST" | wc -l)" -eq 1 ]
+    [ -z "$(envois_ok "$HC_TEST")" ]
+    aucune_ligne 'reponses|comptes|a1|b2' <(envois_echec "$HC_TEST")
+    [ -z "$(appels_de docker | grep 'docker run -d' || true)" ]
+    aucun_temporaire
+  done <<'CAS'
+{"nombres":{"reponses":100}}|{"nombres":{"reponses":40}}|{"nombres":{"reponses":49}}|reponses 100 puis 49
+{"nombres":{"reponses":10}}|{"nombres":{"reponses":100}}|{"nombres":{"reponses":49}}|reponses 100 puis 49
+{"nombres":{"comptes":1,"reponses":9}}|{"nombres":{"comptes":1}}|{"nombres":{"comptes":0,"reponses":9}}|comptes 1 puis 0
+{"nombres":{"comptes":3,"reponses":9}}|{"nombres":{"comptes":3}}|{"nombres":{"comptes":3}}|reponses 9 puis 0
+{"identite":"a1","nombres":{"reponses":9}}|{"nombres":{"reponses":9}}|{"identite":"b2","nombres":{"reponses":9}}|ne vient pas de la même base
+{"nombres":{"reponses":9}}|{"identite":"a1","nombres":{"reponses":9}}|{"nombres":{"reponses":9}}|ne vient pas de la même base
+CAS
+}
+
+# Un seul instantané, ou aucun d'au moins sept jours : la comparaison se fait à ce qu'il y a.
+@test "test_restauration_compte_sans_repere_ancien" {
+  declarer_compter
+  compter_avec 0 '{"nombres":{"reponses":0}}'
+  tester prod
+  [ "$status" -eq 0 ]
+  [ "$(appels_de docker | grep -c 'outil compter')" -eq 1 ]
+  compter_avec 3 '{"nombres":{"reponses":5}}'
+  tester prod
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"reponses 5 puis 0"* ]]
+}
+
+# Une image qui ne connaît pas la commande (64), ou une sortie d'une autre forme : la comparaison
+# n'a pas eu lieu, et le test échoue.
+@test "test_restauration_comptage_impossible_echoue" {
+  declarer_compter
+  local sortie
+  for sortie in '' 'texte' '[]' '{}' '{"nombres":{}}' '{"nombres":[1]}' '{"nombres":{"a":-1}}' \
+    '{"nombres":{"a":1.5}}' '{"nombres":{"a":"1"}}' '{"identite":"","nombres":{"a":1}}' \
+    '{"identite":7,"nombres":{"a":1}}' '{"nombres":{"a":1}} {"nombres":{"a":1}}'; do
+    rm -rf "${SAUVEGARDES:?}/quotidiennes"
+    compter_avec 0 "$sortie"
+    tester prod
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"comptage illisible"*"comptage de $NOM impossible"* ]]
+  done
+  rm -rf "${SAUVEGARDES:?}/quotidiennes"
+  compter_avec 0 '{"nombres":{"a":1}}'
+  DOUBLE_DOCKER_COMPTER_CODE=64 tester prod
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"comptage impossible (compter : code 64)"* ]]
+  # le repère aussi doit se compter
+  compter_avec 9 'texte'
+  tester prod
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"comptage du repère $NOM impossible"* ]]
+  aucun_temporaire
 }
 
 @test "test_restauration_ne_prend_pas_le_verrou_partage" {
@@ -1807,6 +1962,25 @@ archive_chiffree() {
   # le clair n'a existé que dans un dossier temporaire, détruit ; la clé n'est jamais dans un argument
   aucun_temporaire
   aucune_ligne 'AGE-SECRET-KEY' "$APPELS" <(printf '%s\n' "$output")
+}
+
+# Une archive compressée se restaure comme une autre : tar reconnaît gzip dans un fichier. Coupée,
+# elle est refusée, et rien n'a changé.
+@test "restaurer_depuis_une_archive_chiffree_et_compressee" {
+  local archive="$BATS_TEST_TMPDIR/$SNAPSHOT.tar.age"
+  archive_chiffree
+  tar -C "$BATS_TEST_TMPDIR" --transform "s/^attendu/$SNAPSHOT/" -cf - attendu | gzip >"$BATS_TEST_TMPDIR/compressee"
+  donnees_courantes
+  head -c -20 "$BATS_TEST_TMPDIR/compressee" | chiffrer "$archive"
+  restaurer prod "$archive" --oui --cle "$AGE_IDENTITE_HORS_LIGNE"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"archive illisible"* ]]
+  contenu_courant_intact
+  chiffrer "$archive" <"$BATS_TEST_TMPDIR/compressee"
+  restaurer prod "$archive" --oui --cle "$AGE_IDENTITE_HORS_LIGNE"
+  [ "$status" -eq 0 ]
+  diff -r "$BATS_TEST_TMPDIR/attendu" "$DONNEES"
+  aucun_temporaire
 }
 
 # M-0005 : la clé hors ligne n'est jamais sur le serveur. `--cle` accepte un chemin lisible qui

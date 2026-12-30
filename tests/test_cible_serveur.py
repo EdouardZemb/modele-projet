@@ -223,11 +223,15 @@ def test_projet_env(rendre):
     # C0 : les deux clés du report sont facultatives : en commentaire, avec un exemple
     assert "#REPORTER=reporter\n" in avec
     assert "#REPORTER_SECTION=Reporter à la main\n" in avec
-    assert not re.search(r"^REPORTER", avec, flags=re.MULTILINE)
+    # le comptage du test hebdomadaire l'est aussi, avec la forme de sa sortie
+    assert "#COMPTER=compter\n" in avec
+    assert '{"identite":"b1f0","nombres":{"comptes":3,"reponses":1200}}' in avec
+    assert not re.search(r"^(REPORTER|COMPTER)", avec, flags=re.MULTILINE)
     sans = lire(rendre(**{**REPONSES_SERVEUR, "sauvegardes": False}), "deploiement/projet.env")
     assert "SAUVEGARDER" not in sans
     assert not re.search(r"^#?VERIFIER=", sans, flags=re.MULTILINE)
     assert "REPORTER" not in sans
+    assert "COMPTER" not in sans
 
 
 # Lot 12 (M-0006, § 5) : les deux commandes de l'instance, en commentaire, avec leur contrat et le
@@ -1320,6 +1324,29 @@ def test_exploitation_le_report(rendre, sauvegardes):
         "restauration**, la sauvegarde de la nuit retire ce qu'elle a laissé",
     ):
         assert fragment in restaurer, fragment
+
+
+# Le runbook dit quoi faire de chaque échec du test hebdomadaire, dans les mots du script ; et
+# l'exercice du trimestre lit une archive compressée ou non, ce que tar ne fait pas dans un tube.
+@pytest.mark.parametrize("sauvegardes", [True, False])
+def test_exploitation_le_test_hebdomadaire(rendre, sauvegardes):
+    rendu = rendre(**{**REPONSES_SERVEUR, "sauvegardes": sauvegardes})
+    texte = lire(rendu, "docs/exploitation.md")
+    assert ("COMPTER" in texte) is sauvegardes
+    if not sauvegardes:
+        return
+    restaurer = a_plat(section(texte, "Restaurer"))
+    script = lire(rendu, "deploiement/tester-restauration.sh")
+    for message in (
+        "a plus de deux jours",
+        "a perdu plus de la moitié de son contenu depuis",
+        "ne vient pas de la même base que",
+    ):
+        assert message in restaurer, message
+        assert message in script, message
+    exercice = section(texte, "Exercice trimestriel")
+    assert "tar -xf /tmp/a.tar -C /w" in exercice
+    assert "| tar" not in exercice
 
 
 # V10 : la mise en service dit l'uid de l'utilisateur de déploiement, et ce que fait la première

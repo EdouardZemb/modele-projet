@@ -82,7 +82,7 @@ def test_bats_de_la_mecanique(rendre, sauvegardes, nature):
 
 @NATURES
 def test_banc_gere_ne_lit_pas_les_valeurs_du_projet_env_seme(rendre, nature):
-    """C1 : un projet met ses propres commandes (REPORTER, v0.2.1 ; VERIFIER_CONFIG et
+    """C1 : un projet met ses propres commandes (REPORTER, v0.2.1 ; COMPTER ; VERIFIER_CONFIG et
     VERIFIER_CONTENU, v0.7.0 ; STAGING_CONFIG, v0.17.3) dans son projet.env semé.
 
     Le banc géré ne doit pas en dépendre : ses tests écrivent le projet.env dont ils ont besoin.
@@ -99,6 +99,7 @@ def test_banc_gere_ne_lit_pas_les_valeurs_du_projet_env_seme(rendre, nature):
         "VERIFIER=node dist/cli.js verifier\n"
         "REPORTER=outil reporter\n"
         "REPORTER_SECTION=Reporter à la main\n"
+        "COMPTER=node dist/cli.js compter\n"
         "VERIFIER_CONFIG=node dist/cli.js verifier-config\n"
         "VERIFIER_CONTENU=node dist/cli.js verifier-contenu\n"
         "STAGING_CONFIG=montee\n",
