@@ -40,7 +40,7 @@
 #      ou la sonde n'ont pas à attendre les quotas et les reprises du distant ;
 #   4. archive tar du dossier (`tar --hard-dereference -C quotidiennes -cf - <nom>` : tous ses
 #      membres sont sous <nom>/, et un lien physique y est un fichier ordinaire, que restaurer.sh
-#      accepte), chiffrée par `age -R` pour la clé hors ligne du clone des données
+#      accepte), compressée par gzip, que `tar` reconnaît dans un fichier, puis chiffrée par `age -R` pour la clé hors ligne du clone des données
 #      (<SOUS_DOSSIER_CLES>/hors-ligne.pub, lib.sh), dans un dossier temporaire 0700 ; l'en-tête age
 #      est contrôlé. La clé privée n'est pas sur le serveur : personne ici ne peut relire cette
 #      archive. Le .couple, s'il y en a un, est chiffré de même, pour la même clé : <nom>.couple.age,
@@ -238,8 +238,8 @@ main() {
   TMP="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/{{ nom }}-sauvegarde.XXXXXX")" \
     || echouer "dossier temporaire impossible dans ${TMPDIR:-/tmp}"
   archive="$TMP/$nom.tar.age"
-  tar --hard-dereference -C "$quotidiennes" -cf - "$nom" | age -R "$cle" >"$archive" \
-    || echouer "chiffrement impossible (tar | age -R $cle)"
+  tar --hard-dereference -C "$quotidiennes" -cf - "$nom" | gzip | age -R "$cle" >"$archive" \
+    || echouer "chiffrement impossible (tar | gzip | age -R $cle)"
   [ "$(head -c 21 "$archive")" = age-encryption.org/v1 ] \
     || echouer "l'archive $archive n'est pas un fichier age : rien n'est envoyé"
   # Le couple, chiffré pour la même clé, à la date de l'archive : la purge distante leur voit le

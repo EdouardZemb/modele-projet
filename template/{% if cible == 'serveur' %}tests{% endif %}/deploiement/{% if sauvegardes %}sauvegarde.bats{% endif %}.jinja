@@ -262,6 +262,8 @@ aucune_copie_jetable() {
 
   # la clé hors ligne la déchiffre : l'instantané, à l'identique
   age -d -i "$AGE_IDENTITE_HORS_LIGNE" -o "$BATS_TEST_TMPDIR/clair.tar" "${envoyes[0]}"
+  # compressée avant d'être chiffrée : après, elle ne se compresse plus
+  gzip -t <"$BATS_TEST_TMPDIR/clair.tar"
   mkdir "$BATS_TEST_TMPDIR/extrait"
   tar -xf "$BATS_TEST_TMPDIR/clair.tar" -C "$BATS_TEST_TMPDIR/extrait"
   diff -r "$BATS_TEST_TMPDIR/extrait/$nom" "$SAUVEGARDES/quotidiennes/$nom"
@@ -482,7 +484,7 @@ aucune_copie_jetable() {
   [ "$(cat "$DONNEES/sous/physique.txt")" = "instantané de test $nom" ]
 }
 
-# L'archive : `tar -C quotidiennes -cf - <nom> | age -R cles/hors-ligne.pub`. Tous ses membres sont
+# L'archive : `tar -C quotidiennes -cf - <nom> | gzip | age -R cles/hors-ligne.pub`. Tous ses membres sont
 # sous un seul dossier, <nom>/, et ce sont des fichiers ou des dossiers : la forme que restaurer.sh
 # exige.
 @test "sauvegarde_archive_un_seul_dossier" {
