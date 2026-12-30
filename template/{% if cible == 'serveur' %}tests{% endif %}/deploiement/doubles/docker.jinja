@@ -143,6 +143,7 @@
 {%- if sauvegardes %}
 #   DOUBLE_DOCKER_VERIFIER_CODE      code de `run --rm … <verifier> /donnees` (défaut 0 ; 2 = non conforme)
 #   DOUBLE_DOCKER_VERIFIER_SORTIE    sa sortie (défaut : rien)
+#   DOUBLE_DOCKER_COMPTER_CODE       code de `run --rm … compter … /donnees` (défaut 0)
 #   DOUBLE_DOCKER_REPORT_CODE        code de `run --rm … <reporter…> /actuel /donnees` (défaut 0)
 #   DOUBLE_DOCKER_REPORT_SORTIE      sa sortie standard (défaut : {"reportes":1})
 #   DOUBLE_DOCKER_REPORT_ERREUR      sa sortie d'erreur (défaut : rien)
@@ -166,6 +167,10 @@
 # commence par « CORROMPU ». Il écrit les mots de la commande (ce qui suit l'image) un par ligne
 # dans run-mots, et copie le dossier monté dans verifie/, à côté de $APPELS : ce que la
 # vérification a vu.
+#
+# Comptage : `run --rm … <compter…> /donnees`, la commande COMPTER du test hebdomadaire, reconnue au
+# mot « compter ». Le double rend le fichier compte.json du dossier monté, ce que porte l'instantané,
+# puis écrit dans ce dossier, une copie jetable.
 #
 # Report : `run --rm … <reporter…> /actuel /donnees`, la commande REPORTER de la restauration. Elle
 # monte exactement deux dossiers : sur /actuel, la copie jetable des données en service, un
@@ -865,6 +870,13 @@ case "${1:-}" in
 
     # <verifier…> /donnees : la vérification d'un instantané monté sur /donnees.
     { [ "$#" -ge 2 ] && [ "${!#}" = /donnees ]; } || refuser "run : commande inattendue $*"
+    case " $* " in
+      *" compter "*)
+        cat "$source_hote/compte.json" || exit 2
+        echo "écrit par le comptage" >"$source_hote/trace-du-comptage"
+        exit "${DOUBLE_DOCKER_COMPTER_CODE:-0}"
+        ;;
+    esac
     printf '%s\n' "$@" >"$DOSSIER/run-mots"
     rm -rf "$DOSSIER/verifie"
     cp -R "$source_hote" "$DOSSIER/verifie"

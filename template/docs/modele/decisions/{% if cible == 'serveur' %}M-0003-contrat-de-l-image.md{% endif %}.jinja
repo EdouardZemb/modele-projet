@@ -82,7 +82,7 @@ lecture seule et `/tmp` est en mémoire.
 ### 4. Le contrat de l'instantané
 
 Deux commandes de l'image, déclarées dans `deploiement/projet.env` (`SAUVEGARDER=…`,
-`VERIFIER=…`), et une troisième, facultative (`REPORTER=…`). Ce fichier est au projet ; il est lu
+`VERIFIER=…`), et deux autres, facultatives (`REPORTER=…`, `COMPTER=…`). Ce fichier est au projet ; il est lu
 par un analyseur strict et **jamais sourcé** : une ligne `CLE=mots`, des mots séparés par des
 espaces, sans caractère que le shell interpréterait.
 
@@ -124,6 +124,19 @@ espaces, sans caractère que le shell interpréterait.
 
   `REPORTER_SECTION`, facultative aussi, est le titre de la section de `docs/exploitation.md` qui
   dit comment reporter à la main, quand le report n'a pas pu avoir lieu (M-0005).
+- **`COMPTER /donnees`, facultative**, pour que le test hebdomadaire de restauration voie qu'une
+  sauvegarde conforme a perdu son contenu (M-0005, § 5). Déclarée, elle tourne dans un conteneur
+  jetable de l'image en service, qui ne voit qu'une copie jetable d'un instantané, sur `/donnees` :
+  - elle rend 0, et sa sortie standard est un seul objet JSON :
+    `{"identite":"b1f0","nombres":{"comptes":3,"reponses":1200}}`. `nombres` porte au moins un
+    entier, positif ou nul, sous son nom ; `identite`, facultative, est un texte opaque que la base
+    garde toute sa vie, et qu'une base neuve n'a pas ;
+  - 64 en cas d'erreur d'usage ; tout autre code que 0, ou une autre sortie, fait échouer le test ;
+  - elle compte ce qui ne tombe pas de moitié dans la vie normale du projet : des comptes, des
+    réponses, jamais une file ou un cache ;
+  - elle lit aussi un instantané pris par une version plus ancienne, jusqu'au plus vieux que la
+    rétention garde : ce sont eux que le test compare ;
+  - sa sortie va au journal : des nombres, et aucune donnée personnelle.
 - **Un instantané vide est refusé.** Un `/donnees` vide, même légitimement, fait donc alerter la
   sauvegarde chaque nuit. Une app qui peut n'avoir aucune donnée y garde au moins un fichier (une
   marque, la version de son schéma).
@@ -137,7 +150,8 @@ espaces, sans caractère que le shell interpréterait.
   version visée, dans l'image qu'il quitte (invariant 4). `VERIFIER` suit la même règle : elle
   tourne dans l'image déployée, avec le `projet.env` du clone. `REPORTER` aussi : une image qui ne
   la connaît pas, après un retour à une version plus ancienne par exemple, rend 64, et la
-  restauration s'arrête sans rien changer.
+  restauration s'arrête sans rien changer. `COMPTER` de même : le test hebdomadaire échoue alors, et
+  le dit.
 
 La mécanique fait le reste : l'archive, le chiffrement, l'envoi, la rétention, le test de
 restauration et la restauration (M-0005).

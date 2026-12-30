@@ -727,6 +727,30 @@ def test_m0003_dit_ce_que_la_ci_ne_prouve_pas(rendre):
 
 
 @pytest.mark.parametrize("sauvegardes", [True, False])
+def test_m0003_et_m0005_disent_le_comptage(rendre, sauvegardes):
+    """La commande facultative `COMPTER`, son contrat, et le test hebdomadaire qui la lance."""
+    m3 = adr_rendu(rendre, "M-0003-contrat-de-l-image.md", sauvegardes=sauvegardes)
+    assert ("COMPTER" in m3) is sauvegardes
+    if not sauvegardes:
+        return
+    for fragment in (
+        "**`COMPTER /donnees`, facultative**",
+        '`{"identite":"b1f0","nombres":{"comptes":3,"reponses":1200}}`',
+        "elle lit aussi un instantané pris par une version plus ancienne",
+        "des nombres, et aucune donnée personnelle",
+    ):
+        assert fragment in m3, fragment
+    m5 = adr_rendu(rendre, "M-0005-sauvegardes-et-restauration.md")
+    for fragment in (
+        "si la dernière sauvegarde locale a plus de deux jours",
+        "le plus ancien, et le dernier qui a au moins sept jours",
+        "un nombre tombé sous la moitié de celui d'un repère, est un échec",
+        "Sans `COMPTER`, seul l'âge s'ajoute.",
+    ):
+        assert fragment in m5, fragment
+
+
+@pytest.mark.parametrize("sauvegardes", [True, False])
 def test_m0003_et_m0005_disent_le_report(rendre, sauvegardes):
     """C0 : la commande facultative `REPORTER`, son contrat, et la restauration qui la lance."""
     m3 = adr_rendu(rendre, "M-0003-contrat-de-l-image.md", sauvegardes=sauvegardes)
@@ -734,7 +758,7 @@ def test_m0003_et_m0005_disent_le_report(rendre, sauvegardes):
     if not sauvegardes:
         return
     for fragment in (
-        "une troisième, facultative (`REPORTER=…`)",
+        "deux autres, facultatives (`REPORTER=…`, `COMPTER=…`)",
         "**`REPORTER /actuel /donnees`, facultative**",
         "`/actuel` est une copie jetable des données en service, montée en écriture",
         # V9 : le rapport est un seul objet JSON, comme le contrôle de restaurer.sh l'exige

@@ -24,9 +24,14 @@
 #   3. source : le dernier dossier quotidiennes/{{ nom }}-<AAAAMMJJTHHMMSSZ> (l'ordre des noms est celui
 #      du temps ; ni un fichier, ni un lien, ni un autre nom), copié dans un dossier temporaire
 #      0700. Une sauvegarde en cours d'écriture, ou en échec, porte encore le suffixe .partiel
-#      (sauvegarder.sh ne la renomme qu'une fois contrôlée) : elle n'est jamais prise ;
+#      (sauvegarder.sh ne la renomme qu'une fois contrôlée) : elle n'est jamais prise. Son âge se
+#      lit dans son nom : plus de deux jours, ou une date à venir, est un échec ;
 #   4. contrôle : `docker run --rm … -v <copie>:/donnees <image> <VERIFIER…> /donnees`, la commande
-#      VERIFIER de deploiement/projet.env, doit rendre 0 (conforme ; 2 = non conforme) ;
+#      VERIFIER de deploiement/projet.env, doit rendre 0 (conforme ; 2 = non conforme). Puis, si le
+#      projet déclare COMPTER, un conteneur de même forme compte ce que porte la copie, et ce que
+#      portent deux repères de quotidiennes/, copiés de même : le plus ancien, et le dernier qui a au
+#      moins sept jours. Une autre base, ou un nombre tombé sous la moitié de celui d'un repère, est
+#      un échec (M-0003, M-0005) ;
 #   5. `docker run -d --name {{ nom }}-test-restauration -p 127.0.0.1:<port de l'essai>:{{ port_app }} -v <copie>:/donnees` :
 #      l'application démarre sur la copie ; {{ chemin_sante }} doit répondre statut ok ;
 #   6. arrêt et suppression du conteneur, destruction du dossier temporaire ;
@@ -53,11 +58,16 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 CONTENEUR="{{ nom }}-test-restauration"
+AGE_MAX=172800    # deux jours : une nuit manquée, que sauvegarder.sh signale déjà, passe encore
+AGE_REPERE=604800 # sept jours : ce que le test de la semaine passée a vu
 
 # Posées par main.
 ARME=0 # 1 dès que les secrets sont chargés : une sortie en erreur est alors signalée
 RAISON=""
 TMP=""
+TMP_REPERE="" # la copie du repère en cours de comptage
+COMPTER_MOTS=()
+COMPTE="" # le JSON que COMPTER vient de rendre (compter_copie)
 PORT_TEST="" # le port de la prod plus 9
 CONTENEUR_LANCE=0 # 1 dès que `docker run -d` a été tenté : le trap retire le conteneur
 
@@ -78,6 +88,7 @@ sortie() {
     journal "conteneur $CONTENEUR non supprimé : à retirer à la main (docker rm -f $CONTENEUR)"
   fi
   [ -z "$TMP" ] || rm -rf -- "$TMP"
+  [ -z "$TMP_REPERE" ] || rm -rf -- "$TMP_REPERE"
   if [ "$code" -ne 0 ] && [ "$ARME" -eq 1 ]; then
     [ -n "$RAISON" ] || RAISON="échec inattendu (code $code), voir le journal de l'unité"
     journal "test de restauration en échec (code $code) : $RAISON"
@@ -88,19 +99,79 @@ sortie() {
   exit "$code"
 }
 
-# dernier_instantane : le chemin du dernier dossier quotidiennes/{{ nom }}-<horodatage> (les noms
-# portent l'horodatage UTC : l'ordre alphabétique est l'ordre du temps). Ni un fichier, ni un lien,
-# ni un nom d'une autre forme, dont un instantané .partiel, en cours d'écriture ou en échec.
-dernier_instantane() {
-  local dossier="${{ prefixe }}SAUVEGARDES/quotidiennes" chemin retenu=""
+# lister_instantanes : les chemins des dossiers quotidiennes/{{ nom }}-<horodatage>, un par ligne, du
+# plus ancien au plus récent (les noms portent l'horodatage UTC : l'ordre alphabétique est l'ordre du
+# temps). Ni un fichier, ni un lien, ni un nom d'une autre forme, dont un instantané .partiel, en
+# cours d'écriture ou en échec.
+lister_instantanes() {
+  local dossier="${{ prefixe }}SAUVEGARDES/quotidiennes" chemin
   local motif='^{{ nom }}-[0-9]{8}T[0-9]{6}Z$'
   for chemin in "$dossier"/{{ nom }}-*; do
     { [ -d "$chemin" ] && [ ! -L "$chemin" ]; } || continue
     [[ "${chemin##*/}" =~ $motif ]] || continue
-    retenu="$chemin"
+    printf '%s\n' "$chemin"
   done
-  [ -n "$retenu" ] || return 1
-  printf '%s\n' "$retenu"
+}
+
+# age_de <chemin> : l'âge de cet instantané en secondes, lu dans son nom, jamais dans la date du
+# dossier ; négatif pour une date à venir. Échec si l'horodatage n'est pas une date.
+age_de() {
+  local h="${1##*-}" pris maintenant
+  pris="$(date -u -d "${h:0:4}-${h:4:2}-${h:6:2}T${h:9:2}:${h:11:2}:${h:13:2}Z" +%s 2>/dev/null)" || return 1
+  maintenant="$(date -u +%s)"
+  printf '%s\n' "$((maintenant - pris))"
+}
+
+# compter_copie <dossier> : lance la commande COMPTER (dans COMPTER_MOTS) sur <dossier>, une copie
+# jetable d'un instantané, dans un conteneur jetable qui ne voit que lui, monté sur /donnees. COMPTE ←
+# sa sortie, contrôlée : un seul objet JSON, « nombres », des entiers positifs ou nuls sous leur nom,
+# et « identite », facultative, un texte. Échec, journalisé, pour tout autre code que 0 et toute
+# autre sortie.
+compter_copie() {
+  local sortie code=0
+  COMPTE=""
+  sortie="$(docker run --rm "${ {{- prefixe }}OPTIONS_JETABLES[@]}" -v "$1:/donnees" "$DEPLOYE_IMAGE" \
+    "${COMPTER_MOTS[@]}" /donnees)" || code=$?
+  if [ "$code" -ne 0 ]; then
+    journal "comptage impossible (compter : code $code) : ${sortie//$'\n'/ }"
+    return 1
+  fi
+  if ! jq_vaut true "$sortie" 'type == "object"
+      and (.nombres | type == "object" and length > 0
+        and all(.[]; type == "number" and . >= 0 and floor == .))
+      and ((has("identite") | not) or (.identite | type == "string" and length > 0))'; then
+    journal "comptage illisible (attendu : un objet JSON, « nombres » et, facultative, « identite ») : ${sortie//$'\n'/ }"
+    return 1
+  fi
+  COMPTE="$sortie"
+}
+
+# comparer_au_repere <repère> <compte> <nom> : compte une copie de l'instantané <repère>, et la
+# compare à <compte>, celui de la sauvegarde testée, <nom>. Un nombre que <compte> n'a plus vaut 0.
+# Échec du test si la base n'est plus la même, ou si un nombre est tombé sous la moitié. Les nombres
+# vont au journal, jamais au signal.
+comparer_au_repere() {
+  local repere="${1##*/}" compte="$2" nom="$3" chutes
+  TMP_REPERE="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/{{ nom }}-test-restauration.XXXXXX")" \
+    || echouer "dossier temporaire impossible dans ${TMPDIR:-/tmp}"
+  cp -R -- "$1/." "$TMP_REPERE/" || echouer "copie du repère $repere impossible"
+  compter_copie "$TMP_REPERE" || echouer "comptage du repère $repere impossible : le détail est dans le journal"
+  rm -rf -- "$TMP_REPERE"
+  TMP_REPERE=""
+  # shellcheck disable=SC2016  # $repere est une variable de jq (--argjson)
+  jq_vaut true "$compte" '($repere | has("identite") | not) or .identite == $repere.identite' \
+    --argjson repere "$COMPTE" \
+    || echouer "$nom ne vient pas de la même base que $repere"
+  # shellcheck disable=SC2016  # $repere et $n sont des variables de jq
+  chutes="$(jq -r --argjson repere "$COMPTE" '.nombres as $n
+    | [$repere.nombres | to_entries[] | select(($n[.key] // 0) * 2 < .value)
+      | "\(.key) \(.value) puis \($n[.key] // 0)"] | join(", ")' <<<"$compte")" \
+    || echouer "comparaison de $nom à $repere impossible"
+  if [ -n "$chutes" ]; then
+    journal "de $repere à $nom : $chutes"
+    echouer "$nom a perdu plus de la moitié de son contenu depuis $repere : le détail est dans le journal"
+  fi
+  journal "contenu comparé à $repere : même base, aucun nombre tombé sous la moitié"
 }
 
 main() {
@@ -117,7 +188,7 @@ main() {
   trap 'exit 129' HUP
   ARME=1
 
-  local origine nom nombre fichiers code=0 port_prod="${ {{- prefixe }}PORT:-}"
+  local origine nom nombre fichiers instantanes=() chemin age compte repere="" code=0 port_prod="${ {{- prefixe }}PORT:-}"
 
   # Le port de l'essai : celui de la prod plus 9, qui doit rester un port.
   { [[ "$port_prod" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$port_prod" -le 65526 ]; } \
@@ -141,8 +212,13 @@ main() {
   lire_deploye || echouer "aucune version déployée : rien sur quoi tester la restauration"
 
   # 3. Source et copie.
-  origine="$(dernier_instantane)" || echouer "aucune sauvegarde locale dans ${{ prefixe }}SAUVEGARDES/quotidiennes"
+  mapfile -t instantanes < <(lister_instantanes)
+  [ -n "${instantanes[*]}" ] || echouer "aucune sauvegarde locale dans ${{ prefixe }}SAUVEGARDES/quotidiennes"
+  origine="${instantanes[-1]}"
   nom="${origine##*/}"
+  age="$(age_de "$origine")" || echouer "horodatage illisible : $nom"
+  [ "$age" -le "$AGE_MAX" ] || echouer "la dernière sauvegarde locale, $nom, a plus de deux jours"
+  [ "$age" -ge 0 ] || echouer "la dernière sauvegarde locale, $nom, est datée d'un jour à venir"
   journal "test de restauration de $nom (image $DEPLOYE_IMAGE, version $DEPLOYE_VERSION)"
   TMP="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/{{ nom }}-test-restauration.XXXXXX")" \
     || echouer "dossier temporaire impossible dans ${TMPDIR:-/tmp}"
@@ -159,6 +235,22 @@ main() {
     *) echouer "vérification de la copie de $nom impossible (verifier) : le détail est dans le journal" ;;
   esac
   journal "copie conforme : $nom ($fichiers)"
+
+  # Le contenu, si le projet sait le compter : avant que l'application n'écrive dans la copie.
+  lire_projet_env_facultatif COMPTER || echouer "réglages du projet illisibles (COMPTER) : le détail est dans le journal"
+  COMPTER_MOTS=("${PROJET_MOTS[@]}")
+  if [ -n "${COMPTER_MOTS[*]}" ]; then
+    compter_copie "$TMP" || echouer "comptage de $nom impossible : le détail est dans le journal"
+    compte="$COMPTE"
+    # Le dernier instantané d'au moins sept jours. Le plus ancien, comparé d'abord, tient l'alerte
+    # tant qu'il est gardé.
+    for chemin in "${instantanes[@]}"; do
+      age="$(age_de "$chemin")" || echouer "horodatage illisible : ${chemin##*/}"
+      [ "$age" -lt "$AGE_REPERE" ] || repere="$chemin"
+    done
+    [ "${instantanes[0]}" = "$origine" ] || comparer_au_repere "${instantanes[0]}" "$compte" "$nom"
+    [ -z "$repere" ] || [ "$repere" = "${instantanes[0]}" ] || comparer_au_repere "$repere" "$compte" "$nom"
+  fi
 
   # 5. L'application démarre sur la copie. Un conteneur laissé par une exécution tuée de force
   # est retiré d'abord (le nom et le port n'ont qu'un propriétaire, le verrou privé).
