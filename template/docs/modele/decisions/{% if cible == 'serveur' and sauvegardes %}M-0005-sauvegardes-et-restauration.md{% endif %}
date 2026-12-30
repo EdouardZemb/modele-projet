@@ -12,6 +12,8 @@
 - **Amendé** le 2026-12-29 : le staging ne se sauvegarde pas, même sur des données réelles (§ 1)
 - **Amendé** le 2026-12-30 : le test hebdomadaire refuse une dernière sauvegarde de plus de deux
   jours, et compare son contenu à d'anciennes si le projet déclare `COMPTER` (§ 5)
+- **Amendé** le 2026-12-30 : la copie distante est compressée avant d'être chiffrée ; la restauration
+  lit les deux formes, comme avant (§ 2)
 - **Contexte amont** : les sauvegardes d'`ancrage` (son ADR-0007, §4 et §5), dont la mécanique
   est extraite ; M-0003 (le contrat de l'instantané) ; M-0004 (la chaîne de livraison)
 
@@ -43,8 +45,8 @@ données que la prod a aussi ou que la collecte refait : il ne se sauvegarde pas
   dans le conteneur en service `quotidiennes/<nom>-<horodatage>.partiel`. Le dossier est contrôlé
   (code 0, un dossier non vide, rien que des fichiers et des dossiers), puis renommé par `mv -T`.
   Cette copie en clair reste 30 jours dans `~/backups/<nom>/`, sur le disque des données.
-- **La copie distante** est `tar --hard-dereference … | age -R …/hors-ligne.pub`, pour la clé
-  publique hors ligne, lue dans les clés du parc du clone des données (M-0004, § 4 ; amendement du
+- **La copie distante** est `tar --hard-dereference … | gzip | age -R …/hors-ligne.pub`, pour la
+  clé publique hors ligne, lue dans les clés du parc du clone des données (M-0004, § 4 ; amendement du
   2026-10-29) : un lien physique y entre comme un fichier ordinaire, et tous les membres sont sous
   un seul dossier, `<nom>-<horodatage>/`. Elle part par `rclone copy` vers
   `sauvegardes:<nom>-sauvegardes` (`sauvegardes:` est l'alias que le serveur fait pointer vers son
