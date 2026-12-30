@@ -43,6 +43,11 @@ def nombre_de_tests(rendu):
 # Les réponses de chaque mode : `code`, deux dépôts ; `donnees`, un dépôt.
 REPONSES_PAR_NATURE = {"code": REPONSES_SERVEUR_CODE, "donnees": REPONSES_SERVEUR}
 NATURES = pytest.mark.parametrize("nature", ["code", "donnees"], ids=["deux-depots", "un-depot"])
+BANC_DES_DONNEES = [
+    "tests/deploiement/lib.bats",
+    "tests/deploiement/deployer.bats",
+    "tests/deploiement/sonder.bats",
+]
 
 
 @NATURES
@@ -78,11 +83,12 @@ def test_bats_de_la_mecanique(rendre, sauvegardes, nature):
 @NATURES
 def test_banc_gere_ne_lit_pas_les_valeurs_du_projet_env_seme(rendre, nature):
     """C1 : un projet met ses propres commandes (REPORTER, v0.2.1 ; VERIFIER_CONFIG et
-    VERIFIER_CONTENU, v0.7.0) dans son projet.env semé.
+    VERIFIER_CONTENU, v0.7.0 ; STAGING_CONFIG, v0.17.3) dans son projet.env semé.
 
-    Le banc géré (lib.bats) ne doit pas en dépendre : ses tests écrivent le projet.env dont ils ont
-    besoin. Ici, le projet.env rendu est remplacé par un fichier qui déclare toutes les clés, avec
-    d'autres mots que les valeurs semées, et lib.bats doit rester vert en entier.
+    Le banc géré ne doit pas en dépendre : ses tests écrivent le projet.env dont ils ont besoin.
+    Ici, le projet.env rendu est remplacé par un fichier qui déclare toutes les clés, avec d'autres
+    mots que les valeurs semées, et les fichiers du banc qui lisent les données de l'instance
+    (BANC_DES_DONNEES) doivent rester verts en entier.
     """
     rendu = rendre(**REPONSES_PAR_NATURE[nature])
     exiger_docker_linux()
@@ -94,19 +100,21 @@ def test_banc_gere_ne_lit_pas_les_valeurs_du_projet_env_seme(rendre, nature):
         "REPORTER=outil reporter\n"
         "REPORTER_SECTION=Reporter à la main\n"
         "VERIFIER_CONFIG=node dist/cli.js verifier-config\n"
-        "VERIFIER_CONTENU=node dist/cli.js verifier-contenu\n",
+        "VERIFIER_CONTENU=node dist/cli.js verifier-contenu\n"
+        "STAGING_CONFIG=montee\n",
         encoding="utf-8",
         newline="\n",
     )
-    attendus = len(
-        re.findall(
-            r"^@test ",
-            (rendu / "tests/deploiement/lib.bats").read_text(encoding="utf-8"),
-            flags=re.MULTILINE,
+    attendus = sum(
+        len(
+            re.findall(
+                r"^@test ", (rendu / fichier).read_text(encoding="utf-8"), flags=re.MULTILINE
+            )
         )
+        for fichier in BANC_DES_DONNEES
     )
     r = subprocess.run(
-        [SH, "tests/deploiement/lancer.sh", "tests/deploiement/lib.bats"],
+        [SH, "tests/deploiement/lancer.sh", *BANC_DES_DONNEES],
         cwd=rendu,
         capture_output=True,
         text=True,
